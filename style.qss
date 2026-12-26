@@ -1,0 +1,15 @@
+QWidget {background:#091321;color:#ecf5ff;font: 14px "Segoe UI","DejaVu Sans"; }
+QFrame#devices,QFrame#graph,QFrame#weather,QFrame#chat {background:#111f33;border:1px solid #263954;border-radius:16px;padding:7px}
+QLabel {background:transparent;color:#9db4cf}
+QLabel#brand {font-size:29px;font-weight:bold;color:#50e8cd}
+QLabel#titleGraph,QLabel#titleDevices,QLabel#titleChat,QLabel#titleWeather {font-size:18px;font-weight:bold;color:#f2f6ff}
+QLabel#total,QLabel#values,QLabel#cloud {color:#54e3cd;font-weight:bold}
+QLabel#now {font-size:22px;color:#65c9ff;font-weight:bold}
+QLabel#days {font-size:15px;color:#dfebfa}
+QPushButton,QComboBox,QLineEdit,QTextBrowser {background:#192c44;border:1px solid #304863;border-radius:9px;padding:8px}
+QPushButton {font-weight:bold}
+QPushButton:hover {border-color:#54e3cd}
+QPushButton:checked {background:#103c40;color:#68f9db;border:1px solid #30c9ae}
+QPushButton#send {background:#54e3cd;color:#091321;padding:9px 20px}
+QTextBrowser,QLineEdit {background:#0b1728;selection-background-color:#186b80}
+QComboBox QAbstractItemView {background:#192c44;selection-background-color:#186b80}

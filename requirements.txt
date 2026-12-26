@@ -1,0 +1,7 @@
+PyQt5==5.15.11
+pyqtgraph==0.13.7
+numpy>=1.24,<3
+requests>=2.31,<3
+scikit-learn>=1.4,<2
+PyQt5-Qt5==5.15.14; sys_platform == "linux"
+python-dotenv>=1.0,<2

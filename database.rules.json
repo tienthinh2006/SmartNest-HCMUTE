@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "homes": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "devices": {
+          "$device": {
+            ".validate": "newData.isBoolean() && ($device === 'light' || $device === 'fan' || $device === 'ac' || $device === 'tv')"
+          }
+        }
+      }
+    }
+  }
+}
