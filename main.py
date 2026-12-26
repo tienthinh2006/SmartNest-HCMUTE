@@ -12,20 +12,27 @@ from PyQt5.QtCore import Qt
 import pyqtgraph as pg
 import art
 from art import COLORS, METRICS, POWER, UNITS, MINT
-from services import Room, Firebase, forecast, answer, NAMES, VN
+from services import Room, Firebase, forecast, NAMES, VN
+from assistant_local import Assistant
+from history_store import History, RangeDialog, sqlite3
+from bisect import bisect_left
+import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 
 
 class ClockAxis(pg.AxisItem):
     def tickStrings(self, values, scale, spacing):
-        return [datetime.fromtimestamp(v, VN).strftime("%H:%M:%S") for v in values]
+        fmt = "%d/%m %H:%M" if spacing >= 1800 else "%H:%M:%S"
+        if spacing >= 86400:
+            fmt = "%d/%m/%Y"
+        return [datetime.fromtimestamp(v, VN).strftime(fmt) for v in values]
 
 
 class Dashboard(W.QWidget):
     completed = C.pyqtSignal(object, object, object)
 
-    def __init__(self, online=True):
+    def __init__(self, online=True, history_file=None):
         super().__init__()
         uic.loadUi(str(ROOT / "dashboard.ui"), self)
         self.setWindowIcon(G.QIcon(str(ROOT / "hcmute.png")))
@@ -41,6 +48,21 @@ class Dashboard(W.QWidget):
         self.phase = 0.0
         self.samples = deque(maxlen=120)
         self.times = deque(maxlen=120)
+        self.bot = Assistant()
+        self.bounds = None
+        self.view_times = []
+        self.recorded = []
+        self.bucket = 1
+        self.goLive.hide()
+        self.timeInfo.hide()
+        self.chooseRange.setToolTip("Xem dữ liệu phòng theo ngày và giờ")
+        self.chooseRange.clicked.connect(self.select_dates)
+        self.goLive.clicked.connect(self.live)
+        self.log = None
+        try:
+            self.log = History(history_file if online or history_file is not None else ":memory:")
+        except (OSError, sqlite3.Error):
+            pass
         self.completed.connect(self.finish_job, Qt.QueuedConnection)
         self.off.clicked.connect(self.all_off)
         self.connectBtn.clicked.connect(self.configure)
@@ -104,8 +126,9 @@ class Dashboard(W.QWidget):
         self.clear_chat()
         self.source.setText("Đang tải dữ liệu…")
         self.foot.setText("Mô phỏng thiết bị   •   Cập nhật mỗi giây")
+        self.log_status()
         self.set_status("Chạy cục bộ")
-        self.setMinimumSize(930, 580)
+        self.setMinimumSize(940, 590)
         self.resize(1020, 620)
         self.rescale()
         self.tick()
@@ -173,8 +196,10 @@ class Dashboard(W.QWidget):
         width, height = self.width(), self.height()
         # Limit the number of layout changes while dragging to resize.
         scale = round(min(1.32, max(0.79, min(width / 1360, height / 802))) * 20) / 20
-        self.sub.setText(self.course if width >= 1230 else "")
-        self.sub.setStyleSheet("" if width >= 1230 else "border:none; padding:0;")
+        self.sub.setText(self.course)
+        if self.bounds is None:
+            self.titleGraph.setText("Môi trường trong phòng" if width >= 1120 else "Trong phòng")
+
         self.clock.setVisible(width >= 1040)
         if self.uiScale == scale:
             self.resize_bubbles()
@@ -197,7 +222,7 @@ class Dashboard(W.QWidget):
             layout.setContentsMargins(u(19), u(15), u(19), u(16))
             layout.setSpacing(u(10))
         self.logo.setFixedSize(u(43), u(54))
-        self.house.setPixmap(art.icon("house", u(42), MINT))
+
         for b in self.metric.buttons():
             b.setFixedHeight(u(74))
         for b, k, c in [
@@ -286,6 +311,12 @@ class Dashboard(W.QWidget):
             a.setPen(pg.mkPen("#314159"))
             a.setTextPen(pg.mkPen("#95a9c5"))
             a.enableAutoSIPrefix(False)
+        self.no_data = W.QLabel(
+            "Không có dữ liệu trong khoảng đã chọn.\nChỉ ghi số đo khi ứng dụng đang chạy."
+        )
+        self.no_data.setAlignment(Qt.AlignCenter)
+        self.plot.layout().addWidget(self.no_data)
+        self.no_data.hide()
         self.curve = self.chart.plot(antialias=True)
         self.tip = self.chart.plot()
         self.chart.scene().sigMouseMoved.connect(self.inspect_sample)
@@ -302,8 +333,60 @@ class Dashboard(W.QWidget):
             self.refresh()
         self.samples.append(self.room.step(self.state, self.data[1] if self.data else 31))
         self.times.append(stamp.timestamp())
+        if self.log:
+            try:
+                self.log.append(self.times[-1], self.samples[-1])
+            except sqlite3.Error:
+                self.log.db.close()
+                self.log = None
+                self.log_status()
         for b in self.metric.buttons():
             b.update()
+        if self.bounds is None:
+            self.draw()
+
+    def log_status(self):
+        if not self.log:
+            self.foot.setText("Không ghi được lịch sử trên máy. Đang chạy trực tiếp.")
+            self.chooseRange.setEnabled(False)
+        else:
+            self.foot.setToolTip(self.log.file)
+
+    def select_dates(self):
+        dialog = RangeDialog(self, self.bounds)
+        if dialog.exec_():
+            self.show_period(*dialog.bounds)
+        dialog.deleteLater()
+
+    def show_period(self, start, end):
+        try:
+            self.recorded, self.bucket = self.log.read(start, end)
+        except sqlite3.Error:
+            W.QMessageBox.warning(self, "Lịch sử", "Không thể đọc dữ liệu đã lưu.")
+            return
+        self.bounds = (start, end)
+        self.titleGraph.setText("Chỉ số hiện tại")
+        for button in self.interval.buttons():
+            button.hide()
+        self.goLive.show()
+        a, b = (datetime.fromtimestamp(t, VN) for t in self.bounds)
+        label = f"Biểu đồ  ·  {a:%d/%m/%y %H:%M:%S}  →  {b:%d/%m/%y %H:%M:%S}"
+        label += f"   ·   TB {self.bucket} giây" if self.bucket > 1 else "   ·   UTC+7"
+        self.timeInfo.setText(label)
+        self.timeInfo.setToolTip(
+            "Bốn thẻ hiển thị số đo hiện tại. Biểu đồ hiển thị lịch sử theo giờ Việt Nam."
+        )
+        self.timeInfo.show()
+        self.draw()
+
+    def live(self):
+        self.bounds = None
+        self.bucket = 1
+        self.titleGraph.setText("Môi trường trong phòng" if self.width() >= 1120 else "Trong phòng")
+        for button in self.interval.buttons():
+            button.show()
+        self.goLive.hide()
+        self.timeInfo.hide()
         self.draw()
 
     def draw(self):
@@ -312,48 +395,72 @@ class Dashboard(W.QWidget):
         i = self.metric.checkedId()
         span = self.interval.checkedId()
         color = COLORS[i]
-        x = list(self.times)[-span:]
-        y = [r[i] for r in list(self.samples)[-span:]]
+        if self.bounds:
+            x = [r[0] for r in self.recorded]
+            y = [r[i + 1] for r in self.recorded]
+            left, right = self.bounds
+            right += 1
+            self.chart.setVisible(bool(x))
+            self.no_data.setVisible(not x)
+            if not x:
+                self.view_times = []
+                self.curve.clear()
+                self.tip.clear()
+                return
+        else:
+            self.chart.show()
+            self.no_data.hide()
+            x = list(self.times)[-span:]
+            y = [r[i] for r in list(self.samples)[-span:]]
+            left, right = min(x[-1] - 10, x[0]), x[-1]
+        self.view_times, self.view_values = x, y
         lo, hi = min(y), max(y)
         pad = max(0.6, (hi - lo) * 0.17)
         base = max(0, lo - pad) if i else lo - pad
         gradient = G.QLinearGradient(0, hi + pad, 0, base)
         gradient.setColorAt(0, art.alpha(color, 96))
         gradient.setColorAt(1, art.alpha(color, 2))
+        # Do not join unrelated sessions across time with no measurements.
+        gaps = np.diff(x) > self.bucket * 1.8 + 0.7
+        connection = np.append(~gaps, False).astype(np.int32) if gaps.any() else "all"
         self.curve.setData(
             x,
             y,
             pen=pg.mkPen(color, width=2.6 * self.uiScale),
-            fillLevel=base,
+            connect=connection,
+            fillLevel=None if gaps.any() else base,
             fillBrush=G.QBrush(gradient),
         )
+        marks = list(np.flatnonzero(np.r_[True, gaps] & np.r_[gaps, True]))
+        if len(x) - 1 not in marks:
+            marks.append(len(x) - 1)
         self.tip.setData(
-            [x[-1]],
-            [y[-1]],
+            [x[j] for j in marks],
+            [y[j] for j in marks],
             symbol="o",
-            symbolSize=9 * self.uiScale,
+            symbolSize=8 * self.uiScale,
             symbolBrush=color,
             symbolPen=pg.mkPen("#122133", width=1.4),
         )
-        left = min(x[-1] - 10, x[0])
-        dx = (x[-1] - left) * 0.017
-        self.chart.setXRange(left - dx, x[-1] + dx, padding=0)
+        dx = (right - left) * 0.017
+        self.chart.setXRange(left - dx, right + dx, padding=0)
         self.chart.setYRange(base, hi + pad, padding=0)
 
     def inspect_sample(self, pos):
-        if not self.times:
+        if not self.view_times:
             return
-        index = self.metric.checkedId()
-        x = self.chart.getViewBox().mapSceneToView(pos).x()
-        idx = min(
-            range(max(0, len(self.times) - self.interval.checkedId()), len(self.times)),
-            key=lambda i: abs(self.times[i] - x),
-        )
-        stamp = datetime.fromtimestamp(self.times[idx], VN)
-        value = self.samples[idx][index]
+        i = self.metric.checkedId()
+        t = self.chart.getViewBox().mapSceneToView(pos).x()
+        times = self.view_times
+        j = bisect_left(times, t)
+        j = min([max(0, j - 1), min(len(times) - 1, j)], key=lambda k: abs(times[k] - t))
+        if abs(times[j] - t) > max(self.bucket * 1.5, 2):
+            W.QToolTip.hideText()
+            return
+        stamp = datetime.fromtimestamp(times[j], VN)
         W.QToolTip.showText(
             G.QCursor.pos(),
-            f"{stamp:%H:%M:%S}    {METRICS[index]}  {value:.1f} {UNITS[index]}",
+            f"{stamp:%d/%m/%Y %H:%M:%S}    {METRICS[i]}  {self.view_values[j]:.1f} {UNITS[i]}",
             self.chart,
         )
 
@@ -371,6 +478,7 @@ class Dashboard(W.QWidget):
         b.setFixedHeight(b.heightForWidth(width) + 2)
 
     def clear_chat(self):
+        self.bot.reset()
         while self.messages.count():
             b = self.messages.takeAt(0).widget()
             b.deleteLater()
@@ -399,7 +507,7 @@ class Dashboard(W.QWidget):
         self.history.show()
         self.clear.setEnabled(True)
         self.bubble(q, False)
-        self.bubble(answer(q, self.data, self.room.temp), True)
+        self.bubble(self.bot.reply(q, self.data, self.room, self.state), True)
         self.question.clear()
         self.question.setFocus()
 

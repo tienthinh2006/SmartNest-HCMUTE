@@ -32,3 +32,14 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:transpa
 QLabel[fromBot="true"] {background:#1b3049;color:#e4efff;border-radius:13px;padding:10px 13px;font-size:14px;}
 QLabel[fromBot="false"] {background:#12685f;color:#edfffc;border-radius:13px;padding:10px 13px;font-size:14px;}
 QToolTip {color:#edf8ff;background:#172a40;border:1px solid #48627b;padding:5px;}
+QPushButton#chooseRange {border-color:#30585f;color:#74f1d4;background:#163439;}
+QPushButton#chooseRange:hover {background:#24505a;}
+QPushButton#goLive {color:#66f1d4;}
+QDateTimeEdit {font-size:15px;color:#eaf5ff;background:#172841;padding:9px;border:1px solid #3f5773;border-radius:7px;selection-background-color:#207977;}
+QDateTimeEdit:focus {border-color:#4ce5cc}
+QCalendarWidget QWidget {background-color:#152641;color:#f1f8ff;}
+QCalendarWidget QAbstractItemView {selection-color:#072138;selection-background-color:#4ce5cc;alternate-background-color:#263c59;}
+QCalendarWidget QToolButton {padding:6px;font-size:14px;}
+QCalendarWidget QMenu {background:#1b3049;color:#edf8ff;}
+QCalendarWidget QMenu::item:selected {background:#207977;}
+QLabel#timeInfo {font-size:12px;color:#9ecbd4;}

@@ -1,6 +1,6 @@
 # SmartNest · HCMUTE
 
-Mini project môn Cơ sở lý thuyết và ứng dụng IoT. Ứng dụng desktop điều khiển bốn thiết bị mô phỏng, theo dõi phòng và tra cứu dự báo TP.HCM.
+Mini project môn Cơ sở và ứng dụng IoT. Ứng dụng desktop điều khiển bốn thiết bị mô phỏng, theo dõi phòng và tra cứu dự báo TP.HCM.
 
 ![Giao diện PyQt5](preview.png)
 
@@ -8,7 +8,7 @@ Mini project môn Cơ sở lý thuyết và ứng dụng IoT. Ứng dụng deskt
 
 ## Nâng cấp bản cũ
 
-Đóng ứng dụng. Sao lưu mã nguồn nếu đã chỉnh sửa. Chép main.py, art.py, dashboard.ui, style.qss, test_app.py, preview.png và README.md vào thư mục chứa main.py cũ. Giữ nguyên .env, .venv và cấu hình Firebase. Không cần cài thêm thư viện nếu đã dùng bản hỗ trợ .env.
+Đóng ứng dụng. Sao lưu mã nguồn nếu đã chỉnh sửa. Chép main.py, art.py, dashboard.ui, style.qss, services.py, assistant_local.py, history_store.py, test_app.py, preview.png và README.md vào thư mục chứa main.py cũ. Giữ nguyên .env, .venv và cấu hình Firebase. Không cần cài thêm thư viện nếu đã dùng bản hỗ trợ .env.
 
 ## Chạy trên Windows
 
@@ -32,7 +32,20 @@ Mở dashboard.ui bằng Qt Designer 5. Giữ nguyên objectName khi sửa, lưu
 
 - services.py mô phỏng phòng theo bước 1 giây. Biểu đồ giữ 120 mẫu gần nhất. Đèn 12 W, quạt 55 W, máy lạnh 900 W và tivi 100 W. Công suất cố định khi bật, không phải số đo điện thực tế. Đèn và TV tăng độ sáng, quạt tăng tốc độ trao đổi nhiệt, máy lạnh kéo nhiệt độ và độ ẩm về gần 24°C và 52%. Thời gian mô phỏng được rút ngắn.
 - Dữ liệu ngoài trời từ [Open-Meteo](https://open-meteo.com/en/docs/ecmwf-api) và ECMWF AIFS, cập nhật mỗi 30 phút hoặc khi nhấn Cập nhật. Dự báo cả ngày theo giờ Việt Nam, mưa tính bằng mm, không phải xác suất. Không cần khóa AI. Khi chưa có mạng, mô phỏng dùng 31°C.
-- Trợ lý dùng TF-IDF và phân loại láng giềng gần nhất KNN với câu mẫu tiếng Việt. Mô hình nhận biết ý định, Python chọn số liệu dự báo và tạo câu trả lời theo mẫu. Phạm vi gồm hôm nay, mai và ngày kia ở TP.HCM. Câu ngoài phạm vi có thể bị phân loại nhầm. Thử “Mai có mưa không?”, “Hôm nay bao nhiêu độ?”, “Nên bật quạt không?”. Gợi ý dựa trên nhiệt độ phòng hiện tại và nhiệt độ cao nhất dự báo, không tự bật thiết bị.
+- Trợ lý SmartNest chạy cục bộ. assistant_local.py nhận biết ý định bằng từ khóa và TF-IDF/KNN, giữ ngữ cảnh ngắn, tra dự báo theo giờ và đọc trạng thái mô phỏng. Trợ lý chỉ tư vấn, không điều khiển thiết bị qua hội thoại. Có thể hiểu sai câu ngoài phạm vi, không phải mô hình ngôn ngữ đa năng. Bấm Xóa chat để xóa ngữ cảnh.
+
+## Xem lịch sử
+
+1. Chọn **Ngày giờ** ở góc trên biểu đồ. Chọn ngày trong lịch, chỉnh giờ, phút, giây ở hai ô Từ và Đến theo giờ Việt Nam. Có thể chọn nhanh 15 phút, 1 giờ, Hôm nay hoặc Hôm qua.
+2. Bấm **Xem biểu đồ**. Bốn chỉ số phía trên vẫn cập nhật trực tiếp, chỉ đường biểu diễn bên dưới đổi theo khoảng thời gian đã chọn. Bấm từng chỉ số để đổi đại lượng. Rê chuột lên đường để xem giá trị. Nhãn TB cho biết số giây mỗi nhóm được tính trung bình khi xem khoảng dài.
+3. Bấm **Trực tiếp** để theo dõi lại thời gian thực. Khi xem lịch sử ứng dụng vẫn ghi thêm mẫu.
+4. history_store.py lưu SQLite trên máy theo tài khoản Windows tại %LOCALAPPDATA%\SmartNest-HCMUTE\history.sqlite3. Rê chuột lên dòng Mô phỏng thiết bị để xem đường dẫn thực tế. Lịch sử chung cho các lần chạy trên cùng hồ sơ Windows, không phân chia theo tài khoản Firebase. Không ghi dữ liệu khi ứng dụng tắt. Dữ liệu tích lũy cho đến khi người dùng chủ động xóa. Để đặt lại, đóng ứng dụng rồi di chuyển cả thư mục SmartNest-HCMUTE sang nơi sao lưu. Bản cũ chưa ghi lịch sử nên không có số đo trước khi nâng cấp.
+
+## Câu hỏi demo
+- Hỏi “Hôm nay có mưa không?” rồi hỏi tiếp “Còn chiều mai?” và “Mấy giờ?”.
+- Hỏi “Ngày mai từ 14h đến 17h có mưa không?” hoặc “Ngày kia nóng nhất lúc nào?”. Mốc mưa tính theo dữ liệu từng giờ từ Open-Meteo, không phải xác suất mưa.
+- Hỏi “Nên bật quạt không?” trước và sau khi bật quạt. Hỏi tiếp “Nó tốn bao nhiêu điện?”.
+- Hỏi “Thiết bị nào đang bật?”, “Tổng công suất bao nhiêu?” hoặc “Độ ẩm trong phòng?” ngay cả khi mất mạng.
 
 ## Firebase tùy chọn
 

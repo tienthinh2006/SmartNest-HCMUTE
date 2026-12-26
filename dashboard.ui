@@ -1,4 +1,4 @@
-<?xml version="1.0" ?>
+<?xml version='1.0' encoding='utf-8'?>
 <ui version="4.0">
   <class>Dashboard</class>
   <widget class="QWidget" name="Dashboard">
@@ -15,9 +15,28 @@
     </property>
     <layout class="QVBoxLayout" name="rootLayout" stretch="0,1,0">
       <item>
-        <layout class="QHBoxLayout" name="top" stretch="0,0,1,0,0,0,0">
+        <layout class="QHBoxLayout" name="top" stretch="0,0,1,0,0,0">
           <item>
-            <widget class="QLabel" name="house"/>
+            <widget class="QLabel" name="logo">
+              <property name="minimumSize">
+                <size>
+                  <width>44</width>
+                  <height>56</height>
+                </size>
+              </property>
+              <property name="maximumSize">
+                <size>
+                  <width>44</width>
+                  <height>56</height>
+                </size>
+              </property>
+              <property name="pixmap">
+                <pixmap>hcmute.png</pixmap>
+              </property>
+              <property name="scaledContents">
+                <bool>true</bool>
+              </property>
+            </widget>
           </item>
           <item>
             <widget class="QLabel" name="brand">
@@ -29,7 +48,7 @@
           <item>
             <widget class="QLabel" name="sub">
               <property name="text">
-                <string>Cơ sở lý thuyết và ứng dụng IoT</string>
+                <string>Cơ sở và ứng dụng IoT</string>
               </property>
             </widget>
           </item>
@@ -51,28 +70,6 @@
             <widget class="QPushButton" name="connectBtn">
               <property name="text">
                 <string>Firebase</string>
-              </property>
-            </widget>
-          </item>
-          <item>
-            <widget class="QLabel" name="logo">
-              <property name="minimumSize">
-                <size>
-                  <width>44</width>
-                  <height>56</height>
-                </size>
-              </property>
-              <property name="maximumSize">
-                <size>
-                  <width>44</width>
-                  <height>56</height>
-                </size>
-              </property>
-              <property name="pixmap">
-                <pixmap>hcmute.png</pixmap>
-              </property>
-              <property name="scaledContents">
-                <bool>true</bool>
               </property>
             </widget>
           </item>
@@ -181,9 +178,9 @@
           </item>
           <item row="0" column="1">
             <widget class="QFrame" name="graph">
-              <layout class="QVBoxLayout" name="graphLayout" stretch="0,0,1">
+              <layout class="QVBoxLayout" name="graphLayout" stretch="0,0,0,1">
                 <item>
-                  <layout class="QHBoxLayout" name="graphHeading" stretch="1,0,0,0">
+                  <layout class="QHBoxLayout" name="graphHeading" stretch="1,0,0,0,0,0">
                     <item>
                       <widget class="QLabel" name="titleGraph">
                         <property name="text">
@@ -236,6 +233,20 @@
                             <horstretch>0</horstretch>
                             <verstretch>0</verstretch>
                           </sizepolicy>
+                        </property>
+                      </widget>
+                    </item>
+                    <item>
+                      <widget class="QPushButton" name="chooseRange">
+                        <property name="text">
+                          <string>Ngày giờ</string>
+                        </property>
+                      </widget>
+                    </item>
+                    <item>
+                      <widget class="QPushButton" name="goLive">
+                        <property name="text">
+                          <string>Trực tiếp</string>
                         </property>
                       </widget>
                     </item>
@@ -310,6 +321,13 @@
                   </layout>
                 </item>
                 <item>
+                  <widget class="QLabel" name="timeInfo">
+                    <property name="text">
+                      <string>Khoảng thời gian đã chọn</string>
+                    </property>
+                  </widget>
+                </item>
+                <item>
                   <widget class="QWidget" name="plot">
                     <property name="minimumSize">
                       <size>
@@ -371,7 +389,7 @@
                     <item>
                       <widget class="QLabel" name="titleChat">
                         <property name="text">
-                          <string>Trợ lý thời tiết</string>
+                          <string>Trợ lý SmartNest</string>
                         </property>
                       </widget>
                     </item>
@@ -400,7 +418,7 @@
                       <bool>true</bool>
                     </property>
                     <widget class="QWidget" name="timeline">
-                      <layout class="QVBoxLayout" name="messages"/>
+                      <layout class="QVBoxLayout" name="messages" />
                     </widget>
                   </widget>
                 </item>
@@ -435,7 +453,7 @@
                       <item>
                         <widget class="QLineEdit" name="question">
                           <property name="placeholderText">
-                            <string>Hỏi về thời tiết TP.HCM…</string>
+                            <string>Hỏi về thời tiết hoặc thiết bị trong phòng…</string>
                           </property>
                         </widget>
                       </item>
@@ -464,12 +482,12 @@
             </widget>
           </item>
           <item>
-            <widget class="QLabel" name="footerRight"/>
+            <widget class="QLabel" name="footerRight" />
           </item>
         </layout>
       </item>
     </layout>
   </widget>
-  <resources/>
-  <connections/>
+  <resources />
+  <connections />
 </ui>

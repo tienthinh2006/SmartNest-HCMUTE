@@ -594,7 +594,7 @@ def weather(p, widget, data, error):
             13 * f,
         )
         return
-    stamp, current, days = data
+    stamp, current, days = data[:3]
     text(p, x, big * 0.19 - 12 * f, w, 24 * f, f"Dự báo lúc {stamp:%H}:00", 14 * f, "#d3e7ff", True)
     text(p, x - 2, big * 0.5 - 34 * f, w, 68 * f, f"{current:.1f}°C", 46 * f, INK, True)
     glyph(p, "rain", x, big * 0.81 - 9 * f, 18 * f, "#a9d8ff")
@@ -701,7 +701,7 @@ def welcome(p, obj, phase):
             h * 0.85 - 12 * f,
             w,
             24 * f,
-            "Hỏi về mưa, nhiệt độ hoặc gợi ý dùng thiết bị.",
+            "Hỏi theo giờ, so sánh các ngày hoặc xem thiết bị.",
             13 * f,
             MUTED,
             False,
