@@ -1,15 +1,34 @@
-QWidget {background:#091321;color:#ecf5ff;font: 14px "Segoe UI","DejaVu Sans"; }
-QFrame#devices,QFrame#graph,QFrame#weather,QFrame#chat {background:#111f33;border:1px solid #263954;border-radius:16px;padding:7px}
-QLabel {background:transparent;color:#9db4cf}
-QLabel#brand {font-size:29px;font-weight:bold;color:#50e8cd}
-QLabel#titleGraph,QLabel#titleDevices,QLabel#titleChat,QLabel#titleWeather {font-size:18px;font-weight:bold;color:#f2f6ff}
-QLabel#total,QLabel#values,QLabel#cloud {color:#54e3cd;font-weight:bold}
-QLabel#now {font-size:22px;color:#65c9ff;font-weight:bold}
-QLabel#days {font-size:15px;color:#dfebfa}
-QPushButton,QComboBox,QLineEdit,QTextBrowser {background:#192c44;border:1px solid #304863;border-radius:9px;padding:8px}
-QPushButton {font-weight:bold}
-QPushButton:hover {border-color:#54e3cd}
-QPushButton:checked {background:#103c40;color:#68f9db;border:1px solid #30c9ae}
-QPushButton#send {background:#54e3cd;color:#091321;padding:9px 20px}
-QTextBrowser,QLineEdit {background:#0b1728;selection-background-color:#186b80}
-QComboBox QAbstractItemView {background:#192c44;selection-background-color:#186b80}
+QWidget#Dashboard, QDialog { background:#080f1d; color:#edf4ff; }
+QWidget {color:#f2f6ff;}
+QLabel {background:transparent; color:#a3b4cf}
+QLabel#brand {font-size:28px; font-weight:bold; color:#eef6ff}
+QLabel#sub {border-left:1px solid #31415b; padding-left:16px; font-size:14px;}
+QLabel#clock {font-size:16px; color:#e3ebff;font-weight:600;padding-right:12px;}
+QLabel#cloud {font-size:13px; padding:0 4px;}
+QLabel#source,QLabel#foot,QLabel#footerRight {font-size:12px;color:#91a4c0;}
+QLabel#total {font-size:13px; color:#89acc7; padding-left:6px;}
+QLabel#titleDevices, QLabel#titleWeather, QLabel#titleChat, QLabel#titleGraph {font-size:19px;color:#f1f6ff;font-weight:bold;}
+QFrame#devices, QFrame#weather, QFrame#chat, QFrame#graph {background:#101b2d; border:1px solid #23324a; border-radius:19px;}
+QPushButton {border:1px solid #31425d; border-radius:9px; padding:6px 11px; background:#19283f; color:#deebff; font-weight:600; font-size:12px;}
+QPushButton:hover, QPushButton:focus {background:#253d55;border-color:#539fa0;}
+QPushButton:pressed {background:#0b1626}
+QPushButton:disabled {color:#7589a4;background:transparent;border-color:#27384e}
+QPushButton#range30,QPushButton#range60,QPushButton#range120 {padding:6px 8px; border:1px solid transparent; background:transparent; color:#a6bbd4; border-radius:8px;}
+QPushButton#range30:checked, QPushButton#range60:checked, QPushButton#range120:checked {background:#20334d;color:#f4fbff;border-color:#314760;}
+QPushButton#range30:hover, QPushButton#range60:hover, QPushButton#range120:hover {color:#4ce5cc;}
+QPushButton#quick0,QPushButton#quick1,QPushButton#quick2 {font-weight:normal; background:#15253b;border-radius:13px; padding:7px 6px;}
+QPushButton#quick0:hover,QPushButton#quick1:hover,QPushButton#quick2:hover {border-color:#4ce5cc; background:#203950;}
+QFrame#composer {border:1px solid #344763;background:#0b1525;border-radius:13px;}
+QLineEdit {border:1px solid #314768; background:#101f36; color:#ecf8ff; border-radius:8px; padding:8px; font-size:14px; selection-background-color:#207977}
+QLineEdit#question {border:none;background:transparent;padding:4px 7px}
+QPushButton#send {background:#4ce5cc; color:#062626; border:0; font-weight:bold; font-size:14px; padding:8px 15px;}
+QPushButton#send:hover {background:#87f8e3}
+QPushButton#send:pressed {background:#1bbb9f}
+QScrollArea, QScrollArea > QWidget, QWidget#timeline {background:transparent;border:0;}
+QScrollBar:vertical {border:0; background:transparent; width:6px;}
+QScrollBar::handle:vertical {min-height:14px; border-radius:3px;background:#3f5572;}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {height:0;}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:transparent;}
+QLabel[fromBot="true"] {background:#1b3049;color:#e4efff;border-radius:13px;padding:10px 13px;font-size:14px;}
+QLabel[fromBot="false"] {background:#12685f;color:#edfffc;border-radius:13px;padding:10px 13px;font-size:14px;}
+QToolTip {color:#edf8ff;background:#172a40;border:1px solid #48627b;padding:5px;}
