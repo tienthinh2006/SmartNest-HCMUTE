@@ -6,7 +6,7 @@ from pathlib import Path
 from collections import deque
 from bisect import bisect_left
 from threading import Thread
-from datetime import datetime, timedelta
+from datetime import datetime
 from dotenv import dotenv_values, set_key
 from PyQt5 import QtWidgets as W, QtCore as C, QtGui as G, uic
 from PyQt5.QtCore import Qt
@@ -97,10 +97,12 @@ class Dashboard(W.QWidget):
             self.painted.append(b)
             self.metric.addButton(b, i)
             b.setToolTip("Xem biểu đồ " + METRICS[i].lower())
+        old_day_button = getattr(self, "rangeDay", None)
+        if old_day_button is not None:
+            old_day_button.hide()
         for b, period, description in [
             (self.range3600, 3600, "60 phút gần nhất"),
             (self.range86400, 86400, "24 giờ gần nhất"),
-            (self.rangeDay, 1, "Cả ngày hôm nay (00:00–23:59, UTC+7)"),
             (self.rangeTwoDays, 172800, "48 giờ gần nhất"),
         ]:
             self.interval.addButton(b, period)
@@ -406,10 +408,6 @@ class Dashboard(W.QWidget):
 
     def period_bounds(self, stamp):
         now = int(stamp)
-        if self.last_preset == 1:
-            midnight = datetime.fromtimestamp(now, VN).replace(hour=0, minute=0, second=0, microsecond=0)
-            start = int(midnight.timestamp())
-            return start, start + 86400 - 1
         return now - self.last_preset + 1, now
 
     def select_dates(self):
@@ -483,6 +481,65 @@ class Dashboard(W.QWidget):
                 last = t
         return rows
 
+    def boundary_anchor(self, stamp, before):
+        """Find a saved sample outside the displayed window, including previous days."""
+        if not self.times:
+            return None
+        now = self.times[-1]
+        row = None
+        if self.log:
+            try:
+                lo, hi = (0, int(stamp) - 1) if before else (int(stamp), int(now))
+                if lo <= hi:
+                    row = self.log.nearest(stamp, lo, hi)
+            except sqlite3.Error:
+                pass
+        candidates = [
+            (t, *values) for t, values in zip(self.times, self.samples)
+            if (t < stamp if before else t >= stamp)
+        ]
+        if row is not None:
+            candidates.append(row)
+        return min(candidates, key=lambda r: abs(r[0] - stamp)) if candidates else None
+
+    @staticmethod
+    def estimate_at(stamp, before, after):
+        """Interpolate between known anchors; hold the nearest value if only one exists."""
+        if before is not None and after is not None and after[0] > before[0]:
+            ratio = max(0.0, min(1.0, (stamp - before[0]) / (after[0] - before[0])))
+            return (stamp, *(a + (b - a) * ratio for a, b in zip(before[1:], after[1:])))
+        anchor = before if before is not None else after
+        return (stamp, *anchor[1:]) if anchor is not None else None
+
+    def complete_plot(self, series, left, right):
+        """Add display-only boundary points for elapsed gaps; never extend into the future."""
+        end = min(float(right + 1), self.times[-1])
+        if end <= left:
+            return series, [False] * len(series)
+        completed = list(series)
+        estimated = [False] * len(completed)
+        if not completed:
+            before = self.boundary_anchor(left, True)
+            after = self.boundary_anchor(end, False)
+            start_row = self.estimate_at(left, before, after)
+            end_row = self.estimate_at(end, before, after)
+            if start_row is not None and end_row is not None:
+                return [(start_row, True), (end_row, True)], [True, True]
+            return completed, estimated
+
+        first = completed[0][0]
+        if first[0] - left > 1:
+            start_row = self.estimate_at(left, self.boundary_anchor(left, True), first)
+            completed[0] = (first, True)
+            completed.insert(0, (start_row, True))
+            estimated.insert(0, True)
+        last = completed[-1][0]
+        if end - last[0] > 1:
+            end_row = self.estimate_at(end, last, self.boundary_anchor(end, False))
+            completed.append((end_row, True))
+            estimated.append(True)
+        return completed, estimated
+
     def draw(self):
         if not self.samples:
             return
@@ -490,18 +547,18 @@ class Dashboard(W.QWidget):
         color = COLORS[i]
         left, right = self.bounds or self.period_bounds(self.times[-1])
         self.data_bounds = (left, right)
-        series = self.read_plot(left, right)
+        series, self.view_estimated = self.complete_plot(self.read_plot(left, right), left, right)
         x = [row[0] for row, _ in series]
         y = [row[i + 1] for row, _ in series]
         self.view_times, self.view_values = x, y
         self.view_gaps = [gap for _, gap in series]
         self.view_rows = [row for row, _ in series]
         start, end = (datetime.fromtimestamp(t, VN) for t in (left, right))
-        note = "  ·  Có nội suy" if any(self.view_gaps[1:]) else ""
+        note = "  ·  Có ước tính" if any(self.view_gaps[1:]) or any(self.view_estimated) else ""
         self.timeInfo.setText(f"{start:%d/%m %H:%M} → {end:%d/%m %H:%M}  ·  UTC+7{note}")
         self.timeInfo.setToolTip(
             f"{start:%d/%m/%Y %H:%M:%S} → {end:%d/%m/%Y %H:%M:%S} (UTC+7)\n"
-            "Các đoạn thiếu dữ liệu được nội suy tuyến tính để hiển thị. Giá trị ước tính không được ghi vào lịch sử hoặc Firebase."
+            "Khoảng thiếu được ước tính bằng nội suy giữa các mốc đã ghi, hoặc giữ giá trị gần nhất nếu chỉ có một mốc. Không ước tính thời gian tương lai và không ghi vào lịch sử hoặc Firebase."
         )
         self.timeInfo.show()
         self.chart.setVisible(bool(x))
@@ -522,7 +579,7 @@ class Dashboard(W.QWidget):
             x, y, pen=pg.mkPen(color, width=2.6 * self.uiScale),
             connect="all", fillLevel=base, fillBrush=G.QBrush(gradient),
         )
-        marks = [len(x) - 1]
+        marks = [len(x) - 1] if not self.view_estimated[-1] else []
         self.tip.setData(
             [x[j] for j in marks], [y[j] for j in marks],
             pen=None, symbol="o", symbolSize=6 * self.uiScale, symbolBrush=color,
@@ -538,6 +595,10 @@ class Dashboard(W.QWidget):
             return
         t = view.mapSceneToView(pos).x()
         left, right = self.data_bounds
+        if t > self.times[-1]:
+            self.hide_inspection()
+            return
+        t = max(float(left), t)
         row = None
         if self.log:
             try:
@@ -552,11 +613,12 @@ class Dashboard(W.QWidget):
         tolerance = max(2, 5 * (right - left + 1) / max(1, view.width()))
         j = bisect_left(self.view_times, t)
         estimated = False
-        if (0 < j < len(self.view_times) and self.view_gaps[j]
+        if j < len(self.view_times) and self.view_estimated[j] and abs(self.view_times[j] - t) < 0.002:
+            row = self.view_rows[j]
+            estimated = True
+        elif (0 < j < len(self.view_times) and self.view_gaps[j]
                 and (row is None or abs(row[0] - t) > 2)):
-            before, after = self.view_rows[j - 1], self.view_rows[j]
-            ratio = (t - before[0]) / (after[0] - before[0])
-            row = (t, *(a + (b - a) * ratio for a, b in zip(before[1:], after[1:])))
+            row = self.estimate_at(t, self.view_rows[j - 1], self.view_rows[j])
             estimated = True
         if row is None or abs(row[0] - t) > tolerance:
             self.hide_inspection()
@@ -570,7 +632,7 @@ class Dashboard(W.QWidget):
         stamp = datetime.fromtimestamp(row[0], VN)
         lines = [f"{stamp:%d/%m/%Y %H:%M:%S}  (UTC+7)"]
         if estimated:
-            lines.append("Ước tính (nội suy)")
+            lines.append("Ước tính (dữ liệu thiếu)")
         prefix = "≈ " if estimated else ""
         lines.extend(
             f"{name}: {prefix}{value:.1f} {unit}" for name, value, unit in zip(METRICS, row[1:], UNITS)

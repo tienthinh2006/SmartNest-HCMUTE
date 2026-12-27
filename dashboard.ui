@@ -182,7 +182,7 @@
             <widget class="QFrame" name="graph">
               <layout class="QVBoxLayout" name="graphLayout" stretch="0,0,0,1">
                 <item>
-                  <layout class="QHBoxLayout" name="graphHeading" stretch="1,0,0,0,0,0,0">
+                  <layout class="QHBoxLayout" name="graphHeading" stretch="1,0,0,0,0,0">
                     <item>
                       <widget class="QLabel" name="titleGraph">
                         <property name="text">
@@ -210,22 +210,6 @@
                       <widget class="QPushButton" name="range86400">
                         <property name="text">
                           <string>24 giờ</string>
-                        </property>
-                        <property name="checkable">
-                          <bool>true</bool>
-                        </property>
-                        <property name="sizePolicy">
-                          <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-                            <horstretch>0</horstretch>
-                            <verstretch>0</verstretch>
-                          </sizepolicy>
-                        </property>
-                      </widget>
-                    </item>
-                    <item>
-                      <widget class="QPushButton" name="rangeDay">
-                        <property name="text">
-                          <string>1 ngày</string>
                         </property>
                         <property name="checkable">
                           <bool>true</bool>

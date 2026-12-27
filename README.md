@@ -60,11 +60,10 @@ Nhiệt độ và độ ẩm thay đổi dần theo thời gian thay vì chuyể
 | --- | --- |
 | 1 giờ | 60 phút gần nhất |
 | 24 giờ | 24 giờ gần nhất |
-| 1 ngày | Từ 00:00 đến 23:59 của ngày hiện tại |
 | 2 ngày | 48 giờ gần nhất |
 | Ngày giờ | Khoảng tùy chỉnh hoặc toàn bộ một ngày được chọn |
 
-Mốc thời gian được biểu diễn theo UTC+7. Lịch sử được thu thập khi ứng dụng đang chạy; tại các khoảng gián đoạn, biểu đồ nối hai điểm có dữ liệu và hiển thị giá trị **ước tính nội suy** có nhãn phân biệt. Giá trị nội suy không được ghi vào SQLite hay Firebase.
+Mốc thời gian được biểu diễn theo UTC+7. Lịch sử được thu thập khi ứng dụng đang chạy; tại các khoảng gián đoạn, biểu đồ hiển thị giá trị **ước tính** có nhãn phân biệt, nội suy từ các điểm đã ghi (kể cả ngày trước) hoặc giữ giá trị gần nhất khi chỉ có một mốc. Không điền giá trị cho thời gian tương lai; giá trị ước tính không được ghi vào SQLite hay Firebase.
 
 ## Công nghệ sử dụng
 
