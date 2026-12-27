@@ -3,11 +3,22 @@
     "homes": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid",
         "devices": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren()",
           "$device": {
             ".validate": "newData.isBoolean() && ($device === 'light' || $device === 'fan' || $device === 'ac' || $device === 'tv')"
           }
+        },
+        "latest": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['temperature', 'humidity', 'lux', 'watts', 'timestamp'])",
+          "temperature": { ".validate": "newData.isNumber()" },
+          "humidity": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+          "lux": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "watts": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "timestamp": { ".validate": "newData.isNumber() && newData.val() <= now" },
+          "$other": { ".validate": false }
         }
       }
     }

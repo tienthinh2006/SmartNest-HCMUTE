@@ -4,26 +4,36 @@ import sys
 import time
 from pathlib import Path
 from collections import deque
+from bisect import bisect_left
 from threading import Thread
-from datetime import datetime
-from dotenv import dotenv_values
+from datetime import datetime, timedelta
+from dotenv import dotenv_values, set_key
 from PyQt5 import QtWidgets as W, QtCore as C, QtGui as G, uic
 from PyQt5.QtCore import Qt
 import pyqtgraph as pg
 import art
 from art import COLORS, METRICS, POWER, UNITS, MINT
-from services import Room, Firebase, forecast, NAMES, VN
+from services import Room, Firebase, FirebaseError, forecast, NAMES, VN
 from assistant_local import Assistant
 from history_store import History, RangeDialog, sqlite3
-from bisect import bisect_left
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 
 
 class ClockAxis(pg.AxisItem):
+    def tickValues(self, minVal, maxVal, size):
+        # Use natural Vietnamese clock boundaries instead of arbitrary epoch intervals.
+        target = (maxVal - minVal) / max(2, int(size / 110))
+        steps = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800,
+                 3600, 7200, 10800, 14400, 21600, 43200, 86400, 172800, 604800)
+        step = next((v for v in steps if v >= target), max(604800, int(target / 86400 + 1) * 86400))
+        offset = 7 * 3600
+        first = int(np.ceil((minVal + offset) / step)) * step - offset
+        return [(step, list(range(first, int(maxVal) + 1, step)))]
+
     def tickStrings(self, values, scale, spacing):
-        fmt = "%d/%m %H:%M" if spacing >= 1800 else "%H:%M:%S"
+        fmt = "%d/%m %H:%M" if spacing >= 1800 else "%H:%M" if spacing >= 60 else "%H:%M:%S"
         if spacing >= 86400:
             fmt = "%d/%m/%Y"
         return [datetime.fromtimestamp(v, VN).strftime(fmt) for v in values]
@@ -37,11 +47,11 @@ class Dashboard(W.QWidget):
         uic.loadUi(str(ROOT / "dashboard.ui"), self)
         self.setWindowIcon(G.QIcon(str(ROOT / "hcmute.png")))
         self.logo.setPixmap(G.QPixmap(str(ROOT / "hcmute.png")))
-        self.brand.setText('Smart<span style="color:#4ce5cc">Nest</span>')
         self.theme = (ROOT / "style.qss").read_text(encoding="utf8")
         self.uiScale = None
         self.course = self.sub.text()
         self.db, self.pending, self.busy = None, {}, False
+        self.remember_firebase = None
         self.room, self.data, self.error = Room(), None, ""
         self.state = dict.fromkeys(NAMES, False)
         self.motion = dict.fromkeys(NAMES, 0.0)
@@ -52,7 +62,13 @@ class Dashboard(W.QWidget):
         self.bounds = None
         self.view_times = []
         self.recorded = []
+        self.breaks = []
         self.bucket = 1
+        self.data_bounds = None
+        self.last_preset = 3600
+        self.loaded_range = None
+        self.loaded_at = 0
+        self.chooseRange.setCheckable(True)
         self.goLive.hide()
         self.timeInfo.hide()
         self.chooseRange.setToolTip("Xem dữ liệu phòng theo ngày và giờ")
@@ -81,13 +97,19 @@ class Dashboard(W.QWidget):
             self.painted.append(b)
             self.metric.addButton(b, i)
             b.setToolTip("Xem biểu đồ " + METRICS[i].lower())
-        for t in (30, 60, 120):
-            b = getattr(self, "range" + str(t))
-            self.interval.addButton(b, t)
+        for b, period, description in [
+            (self.range3600, 3600, "60 phút gần nhất"),
+            (self.range86400, 86400, "24 giờ gần nhất"),
+            (self.rangeDay, 1, "Cả ngày hôm nay (00:00–23:59, UTC+7)"),
+            (self.rangeTwoDays, 172800, "48 giờ gần nhất"),
+        ]:
+            self.interval.addButton(b, period)
+            b.setProperty("period", True)
+            b.setToolTip(description)
         self.metric0.setChecked(True)
-        self.range120.setChecked(True)
-        self.metric.buttonClicked.connect(self.draw)
-        self.interval.buttonClicked.connect(self.draw)
+        self.range3600.setChecked(True)
+        self.metric.buttonClicked.connect(self.metric_changed)
+        self.interval.buttonClicked.connect(self.choose_interval)
         for b in self.painted:
             b.installEventFilter(self)
         for b in self.findChildren(W.QPushButton):
@@ -100,6 +122,8 @@ class Dashboard(W.QWidget):
         self.panels.setRowStretch(0, 53)
         self.panels.setRowStretch(1, 47)
         self.graphHeading.setSpacing(3)
+        self.timeInfo.setSizePolicy(W.QSizePolicy.Ignored, W.QSizePolicy.Preferred)
+        self.timeInfo.setWordWrap(True)
         self.plot.setSizePolicy(W.QSizePolicy.Ignored, W.QSizePolicy.Ignored)
         self.init_chart()
         self.question.setMaxLength(240)
@@ -146,9 +170,9 @@ class Dashboard(W.QWidget):
             values = self.credentials()
             if all(values):
                 try:
-                    self.db = Firebase(*values)
+                    self.db = self.make_firebase(*values)
                 except ValueError:
-                    self.set_status("Kiểm tra URL trong .env")
+                    self.set_status("Kiểm tra cấu hình .env")
                 else:
                     self.connectBtn.setText("Ngắt kết nối")
                     self.set_status("Đang kết nối…")
@@ -159,10 +183,20 @@ class Dashboard(W.QWidget):
     @staticmethod
     def credentials():
         config = dotenv_values(ROOT / ".env", encoding="utf-8-sig", interpolate=False)
-        return [
-            config.get("FIREBASE_" + key) or ""
-            for key in ("DATABASE_URL", "API_KEY", "EMAIL", "PASSWORD")
-        ]
+        return [config.get("FIREBASE_" + key) or "" for key in ("DATABASE_URL", "API_KEY")]
+
+    @staticmethod
+    def make_firebase(url, key):
+        base = Path(C.QStandardPaths.writableLocation(C.QStandardPaths.GenericDataLocation))
+        return Firebase(url, key, base / "SmartNest-HCMUTE" / "firebase-sessions")
+
+    @staticmethod
+    def save_firebase_config(url, key):
+        # python-dotenv preserves other entries; this writes only the two public settings.
+        for name, value in [("FIREBASE_DATABASE_URL", url), ("FIREBASE_API_KEY", key)]:
+            result = set_key(str(ROOT / ".env"), name, value, quote_mode="always", encoding="utf-8")
+            if not result[0]:
+                raise OSError("Không lưu được cấu hình")
 
     @C.pyqtSlot(object, object, object)
     def finish_job(self, callback, result, err):
@@ -172,6 +206,8 @@ class Dashboard(W.QWidget):
         def worker():
             try:
                 result = job()
+            except FirebaseError as exc:
+                self.completed.emit(callback, None, exc)
             except Exception as exc:
                 status = getattr(getattr(exc, "response", None), "status_code", "")
                 self.completed.emit(callback, None, f"{type(exc).__name__} {status}")
@@ -182,7 +218,7 @@ class Dashboard(W.QWidget):
 
     def set_status(self, status):
         ok = status == "Firebase • Đã kết nối"
-        err = "Error" in status or ".env" in status
+        err = (status.startswith("Firebase") and not ok) or ".env" in status
         color = MINT if ok else "#ffbc78" if err else "#88a3c6"
         self.cloud.setText(f'<span style="color:{color}">●</span>  {status}')
         self.cloud.setToolTip(status)
@@ -197,8 +233,7 @@ class Dashboard(W.QWidget):
         # Limit the number of layout changes while dragging to resize.
         scale = round(min(1.32, max(0.79, min(width / 1360, height / 802))) * 20) / 20
         self.sub.setText(self.course)
-        if self.bounds is None:
-            self.titleGraph.setText("Môi trường trong phòng" if width >= 1120 else "Trong phòng")
+        self.update_chart_title()
 
         self.clock.setVisible(width >= 1040)
         if self.uiScale == scale:
@@ -247,6 +282,10 @@ class Dashboard(W.QWidget):
         self.resize_bubbles()
 
     def eventFilter(self, obj, event):
+        if hasattr(self, "chart") and obj is self.chart.viewport():
+            if event.type() == C.QEvent.Leave:
+                self.hide_inspection()
+            return super().eventFilter(obj, event)
         if event.type() == C.QEvent.Paint:
             p = art.begin(obj)
             key = obj.objectName()
@@ -318,8 +357,16 @@ class Dashboard(W.QWidget):
         self.plot.layout().addWidget(self.no_data)
         self.no_data.hide()
         self.curve = self.chart.plot(antialias=True)
-        self.tip = self.chart.plot()
+        self.tip = self.chart.plot(pen=None)
+        self.cursor_line = pg.InfiniteLine(angle=90, pen=pg.mkPen("#8eacbd", width=1, style=Qt.DashLine))
+        self.cursor_dot = pg.ScatterPlotItem(size=11, pen=pg.mkPen("#e4f4ff"), brush="#4ce5cc")
+        self.chart.addItem(self.cursor_line, ignoreBounds=True)
+        self.chart.addItem(self.cursor_dot, ignoreBounds=True)
+        self.cursor_line.hide()
+        self.cursor_dot.hide()
         self.chart.scene().sigMouseMoved.connect(self.inspect_sample)
+        self.chart.scene().sigMouseClicked.connect(lambda e: self.inspect_sample(e.scenePos()))
+        self.chart.viewport().installEventFilter(self)
 
     def tick(self):
         stamp = datetime.now(VN)
@@ -342,7 +389,7 @@ class Dashboard(W.QWidget):
                 self.log_status()
         for b in self.metric.buttons():
             b.update()
-        if self.bounds is None:
+        if self.bounds is None or self.bounds[0] <= self.times[-1] < self.bounds[1] + 1:
             self.draw()
 
     def log_status(self):
@@ -352,117 +399,183 @@ class Dashboard(W.QWidget):
         else:
             self.foot.setToolTip(self.log.file)
 
+    def update_chart_title(self):
+        self.titleGraph.setText(
+            "Môi trường trong phòng" if self.width() >= 1450 and self.bounds is None else "Trong phòng"
+        )
+
+    def period_bounds(self, stamp):
+        now = int(stamp)
+        if self.last_preset == 1:
+            midnight = datetime.fromtimestamp(now, VN).replace(hour=0, minute=0, second=0, microsecond=0)
+            start = int(midnight.timestamp())
+            return start, start + 86400 - 1
+        return now - self.last_preset + 1, now
+
     def select_dates(self):
-        dialog = RangeDialog(self, self.bounds)
+        dialog = RangeDialog(self, self.bounds or self.data_bounds)
         if dialog.exec_():
             self.show_period(*dialog.bounds)
+        self.chooseRange.setChecked(self.bounds is not None)
         dialog.deleteLater()
 
+    def metric_changed(self):
+        self.hide_inspection()
+        self.draw()
+
+    def choose_interval(self, button):
+        self.last_preset = self.interval.id(button)
+        self.live()
+
     def show_period(self, start, end):
-        try:
-            self.recorded, self.bucket = self.log.read(start, end)
-        except sqlite3.Error:
-            W.QMessageBox.warning(self, "Lịch sử", "Không thể đọc dữ liệu đã lưu.")
-            return
         self.bounds = (start, end)
-        self.titleGraph.setText("Chỉ số hiện tại")
+        self.interval.setExclusive(False)
         for button in self.interval.buttons():
-            button.hide()
+            button.setChecked(False)
+        self.interval.setExclusive(True)
+        self.chooseRange.setChecked(True)
         self.goLive.show()
-        a, b = (datetime.fromtimestamp(t, VN) for t in self.bounds)
-        label = f"Biểu đồ  ·  {a:%d/%m/%y %H:%M:%S}  →  {b:%d/%m/%y %H:%M:%S}"
-        label += f"   ·   TB {self.bucket} giây" if self.bucket > 1 else "   ·   UTC+7"
-        self.timeInfo.setText(label)
-        self.timeInfo.setToolTip(
-            "Bốn thẻ hiển thị số đo hiện tại. Biểu đồ hiển thị lịch sử theo giờ Việt Nam."
-        )
-        self.timeInfo.show()
+        self.update_chart_title()
+        self.loaded_range = None
+        self.hide_inspection()
         self.draw()
 
     def live(self):
         self.bounds = None
-        self.bucket = 1
-        self.titleGraph.setText("Môi trường trong phòng" if self.width() >= 1120 else "Trong phòng")
-        for button in self.interval.buttons():
-            button.show()
+        self.interval.button(self.last_preset).setChecked(True)
+        self.chooseRange.setChecked(False)
         self.goLive.hide()
-        self.timeInfo.hide()
+        self.update_chart_title()
+        self.loaded_range = None
+        self.hide_inspection()
         self.draw()
+
+    def hide_inspection(self):
+        self.cursor_line.hide()
+        self.cursor_dot.hide()
+        W.QToolTip.hideText()
+
+    def read_plot(self, left, right):
+        # Longer ranges are periodically resampled, while new samples appear
+        # immediately from the short live cache. Fixed historical views are reused.
+        key = (left, right)
+        fresh = self.loaded_range is None
+        if self.loaded_range:
+            a, b = self.loaded_range
+            fresh = abs(a - left) > 10 or abs(b - right) > 10
+            if self.bounds and key != self.loaded_range:
+                fresh = True
+        fresh |= time.monotonic() - self.loaded_at >= (1 if right - left <= 3600 else 5)
+        if self.log and fresh:
+            try:
+                self.recorded, self.breaks, self.bucket = self.log.read(left, right)
+                self.loaded_range = key
+                self.loaded_at = time.monotonic()
+            except sqlite3.Error:
+                self.recorded, self.breaks, self.bucket = [], [], 1
+                self.loaded_range = None
+        rows = [(row, gap) for row, gap in zip(self.recorded, self.breaks) if left <= row[0] < right + 1] if self.log else []
+        last = rows[-1][0][0] if rows else float("-inf")
+        for t, values in zip(self.times, self.samples):
+            # When a stored last reading is rounded to milliseconds, do not duplicate it.
+            if left <= t < right + 1 and t - last >= 0.002:
+                rows.append(((t, *values), t - last > 3))
+                last = t
+        return rows
 
     def draw(self):
         if not self.samples:
             return
         i = self.metric.checkedId()
-        span = self.interval.checkedId()
         color = COLORS[i]
-        if self.bounds:
-            x = [r[0] for r in self.recorded]
-            y = [r[i + 1] for r in self.recorded]
-            left, right = self.bounds
-            right += 1
-            self.chart.setVisible(bool(x))
-            self.no_data.setVisible(not x)
-            if not x:
-                self.view_times = []
-                self.curve.clear()
-                self.tip.clear()
-                return
-        else:
-            self.chart.show()
-            self.no_data.hide()
-            x = list(self.times)[-span:]
-            y = [r[i] for r in list(self.samples)[-span:]]
-            left, right = min(x[-1] - 10, x[0]), x[-1]
+        left, right = self.bounds or self.period_bounds(self.times[-1])
+        self.data_bounds = (left, right)
+        series = self.read_plot(left, right)
+        x = [row[0] for row, _ in series]
+        y = [row[i + 1] for row, _ in series]
         self.view_times, self.view_values = x, y
+        self.view_gaps = [gap for _, gap in series]
+        self.view_rows = [row for row, _ in series]
+        start, end = (datetime.fromtimestamp(t, VN) for t in (left, right))
+        note = "  ·  Có nội suy" if any(self.view_gaps[1:]) else ""
+        self.timeInfo.setText(f"{start:%d/%m %H:%M} → {end:%d/%m %H:%M}  ·  UTC+7{note}")
+        self.timeInfo.setToolTip(
+            f"{start:%d/%m/%Y %H:%M:%S} → {end:%d/%m/%Y %H:%M:%S} (UTC+7)\n"
+            "Các đoạn thiếu dữ liệu được nội suy tuyến tính để hiển thị. Giá trị ước tính không được ghi vào lịch sử hoặc Firebase."
+        )
+        self.timeInfo.show()
+        self.chart.setVisible(bool(x))
+        self.no_data.setVisible(not x)
+        if not x:
+            self.curve.clear()
+            self.tip.clear()
+            self.hide_inspection()
+            return
         lo, hi = min(y), max(y)
         pad = max(0.6, (hi - lo) * 0.17)
         base = max(0, lo - pad) if i else lo - pad
         gradient = G.QLinearGradient(0, hi + pad, 0, base)
         gradient.setColorAt(0, art.alpha(color, 96))
         gradient.setColorAt(1, art.alpha(color, 2))
-        # Do not join unrelated sessions across time with no measurements.
-        gaps = np.diff(x) > self.bucket * 1.8 + 0.7
-        connection = np.append(~gaps, False).astype(np.int32) if gaps.any() else "all"
+        # Connect measured endpoints for visual continuity, without inserting synthetic samples.
         self.curve.setData(
-            x,
-            y,
-            pen=pg.mkPen(color, width=2.6 * self.uiScale),
-            connect=connection,
-            fillLevel=None if gaps.any() else base,
-            fillBrush=G.QBrush(gradient),
+            x, y, pen=pg.mkPen(color, width=2.6 * self.uiScale),
+            connect="all", fillLevel=base, fillBrush=G.QBrush(gradient),
         )
-        marks = list(np.flatnonzero(np.r_[True, gaps] & np.r_[gaps, True]))
-        if len(x) - 1 not in marks:
-            marks.append(len(x) - 1)
+        marks = [len(x) - 1]
         self.tip.setData(
-            [x[j] for j in marks],
-            [y[j] for j in marks],
-            symbol="o",
-            symbolSize=8 * self.uiScale,
-            symbolBrush=color,
-            symbolPen=pg.mkPen("#122133", width=1.4),
+            [x[j] for j in marks], [y[j] for j in marks],
+            pen=None, symbol="o", symbolSize=6 * self.uiScale, symbolBrush=color,
+            symbolPen=pg.mkPen("#122133", width=1.2),
         )
-        dx = (right - left) * 0.017
-        self.chart.setXRange(left - dx, right + dx, padding=0)
+        self.chart.setXRange(left, right + 1, padding=0)
         self.chart.setYRange(base, hi + pad, padding=0)
 
     def inspect_sample(self, pos):
-        if not self.view_times:
+        view = self.chart.getViewBox()
+        if not self.view_times or not view.sceneBoundingRect().contains(pos):
+            self.hide_inspection()
+            return
+        t = view.mapSceneToView(pos).x()
+        left, right = self.data_bounds
+        row = None
+        if self.log:
+            try:
+                row = self.log.nearest(t, left, right)
+            except sqlite3.Error:
+                pass
+        if row is None:
+            candidates = [(stamp, *values) for stamp, values in zip(self.times, self.samples) if left <= stamp < right + 1]
+            if candidates:
+                row = min(candidates, key=lambda r: abs(r[0] - t))
+        # Snap within a few screen pixels (or 2 seconds on a zoomed-in view).
+        tolerance = max(2, 5 * (right - left + 1) / max(1, view.width()))
+        j = bisect_left(self.view_times, t)
+        estimated = False
+        if (0 < j < len(self.view_times) and self.view_gaps[j]
+                and (row is None or abs(row[0] - t) > 2)):
+            before, after = self.view_rows[j - 1], self.view_rows[j]
+            ratio = (t - before[0]) / (after[0] - before[0])
+            row = (t, *(a + (b - a) * ratio for a, b in zip(before[1:], after[1:])))
+            estimated = True
+        if row is None or abs(row[0] - t) > tolerance:
+            self.hide_inspection()
             return
         i = self.metric.checkedId()
-        t = self.chart.getViewBox().mapSceneToView(pos).x()
-        times = self.view_times
-        j = bisect_left(times, t)
-        j = min([max(0, j - 1), min(len(times) - 1, j)], key=lambda k: abs(times[k] - t))
-        if abs(times[j] - t) > max(self.bucket * 1.5, 2):
-            W.QToolTip.hideText()
-            return
-        stamp = datetime.fromtimestamp(times[j], VN)
-        W.QToolTip.showText(
-            G.QCursor.pos(),
-            f"{stamp:%d/%m/%Y %H:%M:%S}    {METRICS[i]}  {self.view_values[j]:.1f} {UNITS[i]}",
-            self.chart,
+        color = COLORS[i]
+        self.cursor_line.setValue(row[0])
+        self.cursor_dot.setData([row[0]], [row[i + 1]], brush=color)
+        self.cursor_line.show()
+        self.cursor_dot.show()
+        stamp = datetime.fromtimestamp(row[0], VN)
+        lines = [f"{stamp:%d/%m/%Y %H:%M:%S}  (UTC+7)"]
+        if estimated:
+            lines.append("Ước tính (nội suy)")
+        prefix = "≈ " if estimated else ""
+        lines.extend(
+            f"{name}: {prefix}{value:.1f} {unit}" for name, value, unit in zip(METRICS, row[1:], UNITS)
         )
+        W.QToolTip.showText(G.QCursor.pos() + C.QPoint(12, 14), "\n".join(lines), self.chart)
 
     def resize_bubbles(self):
         for b in self.timeline.findChildren(W.QLabel):
@@ -540,37 +653,172 @@ class Dashboard(W.QWidget):
 
     def configure(self):
         if self.db:
-            self.db = None
-            self.pending.clear()
-            self.busy = False
-            self.set_status("Chạy cục bộ")
-            self.connectBtn.setText("Firebase")
+            self.disconnect_firebase()
             return
         dialog = W.QDialog(self)
-        dialog.setWindowTitle("Firebase Realtime Database")
-        form = W.QFormLayout(dialog)
-        values = self.credentials()
+        dialog.setWindowTitle("Kết nối Firebase")
+        dialog.setMinimumWidth(470)
+        layout = W.QVBoxLayout(dialog)
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(13)
+        title = W.QLabel("Firebase Realtime Database")
+        title.setStyleSheet("color:#68efd4;font-size:19px;font-weight:bold;")
+        layout.addWidget(title)
+        info = W.QLabel(
+            "Bật Anonymous trong Firebase Authentication. Không cần email hoặc mật khẩu."
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        setup = W.QHBoxLayout()
+        console = W.QPushButton("Mở Firebase Console")
+        copy_rules = W.QPushButton("Sao chép Rules")
+        for button in (console, copy_rules):
+            button.setAutoDefault(False)
+            setup.addWidget(button)
+        setup.addStretch()
+        layout.addLayout(setup)
+        form = W.QFormLayout()
+        form.setVerticalSpacing(9)
         fields = []
-        for label in ["Database URL", "Web API Key", "Email", "Mật khẩu"]:
+        for value, (label, hint) in zip(
+            self.credentials(),
+            [
+                ("Database URL", "https://…asia-southeast1.firebasedatabase.app"),
+                ("Web API Key", "apiKey trong cấu hình ứng dụng Web"),
+            ],
+        ):
             field = W.QLineEdit()
-            field.setMinimumWidth(350)
-            if label == "Mật khẩu":
-                field.setEchoMode(W.QLineEdit.Password)
-            field.setText(values[len(fields)])
+            field.setMinimumWidth(345)
+            field.setPlaceholderText(hint)
+            field.setText(value)
             fields.append(field)
             form.addRow(label, field)
-        ok = W.QPushButton("Kết nối và lấy trạng thái từ Firebase")
-        form.addRow(ok)
-        ok.clicked.connect(dialog.accept)
-        if dialog.exec_():
+        layout.addLayout(form)
+        remember = W.QCheckBox("Tự kết nối khi mở ứng dụng lần sau")
+        remember.setChecked(True)
+        layout.addWidget(remember)
+        result = W.QLabel()
+        result.setObjectName("connectionResult")
+        result.setWordWrap(True)
+        result.setMinimumHeight(48)
+        result.setTextFormat(Qt.PlainText)
+        layout.addWidget(result)
+
+        actions = W.QHBoxLayout()
+        cancel = W.QPushButton("Hủy")
+        check = W.QPushButton("Kiểm tra kết nối")
+        connect = W.QPushButton("Đồng bộ")
+        connect.setObjectName("send")
+        connect.setStyleSheet("QPushButton:disabled{background:#23344b;color:#89a0bb;}")
+        cancel.clicked.connect(dialog.reject)
+        actions.addWidget(cancel)
+        actions.addStretch()
+        actions.addWidget(check)
+        actions.addWidget(connect)
+        layout.addLayout(actions)
+        check.setDefault(True)
+        connect.setAutoDefault(False)
+        cancel.setAutoDefault(False)
+        connect.setToolTip("Đọc trạng thái, tạo thiết bị còn thiếu và ghi số đo mới nhất.")
+        check.setToolTip("Đăng nhập và đọc thiết bị. Không ghi vào Realtime Database.")
+        client = None
+        closed = False
+
+        def message(text, color):
+            result.setStyleSheet(f"color:{color}")
+            result.setText(text)
+
+        def copy_database_rules():
             try:
-                self.db = Firebase(*(f.text().strip() for f in fields[:3]), fields[3].text())
-            except ValueError as e:
-                W.QMessageBox.warning(self, "Firebase", str(e))
+                rules = (ROOT / "database.rules.json").read_text(encoding="utf-8")
+            except OSError:
+                message("Không đọc được database.rules.json trong thư mục dự án.", "#ffbc78")
                 return
+            W.QApplication.clipboard().setText(rules)
+            message(
+                "Đã sao chép. Dán vào Realtime Database → Rules của database mới rồi bấm Publish.",
+                MINT,
+            )
+
+        console.clicked.connect(
+            lambda: G.QDesktopServices.openUrl(C.QUrl("https://console.firebase.google.com/"))
+        )
+        copy_rules.clicked.connect(copy_database_rules)
+        copy_rules.setToolTip("Sao chép nội dung database.rules.json để dùng cho database mới.")
+
+        def reset():
+            nonlocal client
+            client = None
+            connect.setEnabled(False)
+            message(
+                "Bước kiểm tra chỉ đọc dữ liệu. Bấm Đồng bộ để ghi số đo và tạo các thiết bị còn thiếu.",
+                "#a3b4cf",
+            )
+
+        def checked(state, error):
+            if closed:
+                return
+            for widget in [*fields, check, copy_rules]:
+                widget.setEnabled(True)
+            if error:
+                message(
+                    getattr(error, "hint", "Không thể kiểm tra kết nối. Vui lòng thử lại."),
+                    "#ffbc78",
+                )
+                return
+            connect.setEnabled(True)
+            message(
+                (
+                    f"Đã xác thực ẩn danh và đọc được {len(state)}/4 thiết bị. Bấm Đồng bộ để ghi dữ liệu."
+                    if state
+                    else "Đã xác thực ẩn danh. Bấm Đồng bộ để tạo 4 thiết bị đầu tiên."
+                ),
+                MINT,
+            )
+
+        def probe():
+            nonlocal client
+            reset()
+            try:
+                client = self.make_firebase(*(f.text() for f in fields))
+            except ValueError as exc:
+                message(str(exc), "#ffbc78")
+                return
+            for widget in [*fields, check, copy_rules]:
+                widget.setEnabled(False)
+            message("Đang xác thực và kiểm tra quyền đọc…", "#a3b4cf")
+            self.run(client.check_connection, checked)
+
+        for field in fields:
+            field.textChanged.connect(reset)
+        reset()
+        check.clicked.connect(probe)
+        connect.clicked.connect(dialog.accept)
+        accepted = dialog.exec_()
+        closed = True
+        auto_connect = remember.isChecked()
+        dialog.deleteLater()
+        if accepted and client is not None:
+            self.db = client
+            self.remember_firebase = (client.url, client.key) if auto_connect else None
+            if not auto_connect:
+                try:
+                    self.save_firebase_config("", "")
+                except OSError:
+                    W.QMessageBox.warning(
+                        self, "Firebase", "Không thể cập nhật tùy chọn tự kết nối trong .env."
+                    )
             self.connectBtn.setText("Ngắt kết nối")
             self.set_status("Đang kết nối…")
             self.sync()
+
+    def disconnect_firebase(self):
+        self.db = None
+        self.remember_firebase = None
+        self.pending.clear()
+        self.busy = False
+        self.set_status("Chạy cục bộ")
+        self.connectBtn.setText("Firebase")
 
     def sync(self):
         if not self.db or self.busy:
@@ -588,7 +836,14 @@ class Dashboard(W.QWidget):
                 return
             self.busy = False
             if err:
-                self.set_status("Firebase • " + err)
+                if isinstance(err, FirebaseError) and not err.retryable:
+                    # Stop automatic login attempts for invalid credentials or rules.
+                    self.disconnect_firebase()
+                self.set_status("Firebase • " + str(err))
+                if isinstance(err, FirebaseError):
+                    self.cloud.setToolTip(err.hint)
+                    if not err.retryable:
+                        W.QMessageBox.warning(self, "Firebase", err.hint)
                 return
             for k, v in changes.items():
                 if self.pending.get(k) == v:
@@ -597,6 +852,19 @@ class Dashboard(W.QWidget):
                 if k not in self.pending and self.state[k] != v:
                     self.change(k, v, False)
             self.set_status("Chờ đồng bộ" if self.pending else "Firebase • Đã kết nối")
+            if self.remember_firebase:
+                settings = self.remember_firebase
+                self.remember_firebase = None
+                try:
+                    self.save_firebase_config(*settings)
+                except OSError:
+                    W.QMessageBox.warning(
+                        self,
+                        "Firebase",
+                        "Không lưu được cấu hình tự kết nối. Phiên UID vẫn được lưu riêng.",
+                    )
+            if db.uid:
+                self.cloud.setToolTip("Firebase UID: " + db.uid)
 
         self.run(lambda: db.sync(changes, row, defaults), done)
 

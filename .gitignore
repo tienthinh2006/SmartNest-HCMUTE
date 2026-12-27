@@ -8,6 +8,10 @@ __pycache__/
 .idea/
 .vscode/
 !.env.example
+
 # Local database
 *.sqlite3
 *.db
+
+# Test files
+test_app.py

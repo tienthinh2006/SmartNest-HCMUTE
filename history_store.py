@@ -30,20 +30,55 @@ class History:
         )
 
     def read(self, lo, hi):
-        # Millisecond keys. Group dense ranges to avoid drawing thousands of overlapping pixels.
+        """Return real samples, downsampled without bridging measurement gaps.
+
+        Retain both endpoints and each metric's extrema per time bucket and
+        per uninterrupted segment. The break flags mark the start of segments.
+        lo and hi are the inclusive whole-second bounds.
+        """
         width = max(1, (hi - lo + 1) // 1200)
-        args = (lo * 1000, (hi + 1) * 1000)
-        if width == 1:
-            cursor = self.db.execute(
-                "SELECT t/1000.,temp,rh,lux,watts FROM readings WHERE t>=? AND t<? ORDER BY t", args
-            )
-        else:
-            cursor = self.db.execute(
-                """SELECT avg(t)/1000.,avg(temp),avg(rh),avg(lux),avg(watts)
-                FROM readings WHERE t>=? AND t<? GROUP BY (t-?)/? ORDER BY min(t)""",
-                (*args, args[0], width * 1000),
-            )
-        return list(cursor), width
+        cursor = self.db.execute(
+            "SELECT t/1000.,temp,rh,lux,watts FROM readings WHERE t>=? AND t<? ORDER BY t",
+            (lo * 1000, (hi + 1) * 1000),
+        )
+        rows, breaks, chunk = [], [], []
+        previous = None
+        key = None
+        new_segment = True
+
+        def flush():
+            if not chunk:
+                return
+            chosen = {0, len(chunk) - 1}
+            if len(chunk) > 2:
+                for metric in range(1, 5):
+                    chosen.add(min(range(len(chunk)), key=lambda j: chunk[j][metric]))
+                    chosen.add(max(range(len(chunk)), key=lambda j: chunk[j][metric]))
+            for n, j in enumerate(sorted(chosen)):
+                rows.append(chunk[j])
+                breaks.append(new_segment and n == 0)
+
+        for row in cursor:
+            bucket = int((row[0] - lo) // width)
+            gap = previous is not None and row[0] - previous > 3
+            if chunk and (gap or bucket != key):
+                flush()
+                chunk.clear()
+                new_segment = gap
+            chunk.append(row)
+            key, previous = bucket, row[0]
+        flush()
+        return rows, breaks, width
+
+    def nearest(self, t, lo, hi):
+        """Find the actual reading closest to a cursor, without averaging."""
+        target = t * 1000
+        lower, upper = lo * 1000, (hi + 1) * 1000
+        base = "SELECT t/1000.,temp,rh,lux,watts FROM readings WHERE t>=? AND t<? "
+        before = self.db.execute(base + "AND t<=? ORDER BY t DESC LIMIT 1", (lower, upper, target)).fetchone()
+        after = self.db.execute(base + "AND t>=? ORDER BY t LIMIT 1", (lower, upper, target)).fetchone()
+        candidates = [r for r in (before, after) if r is not None]
+        return min(candidates, key=lambda r: abs(r[0] - t)) if candidates else None
 
 
 class RangeDialog(W.QDialog):
@@ -68,12 +103,16 @@ class RangeDialog(W.QDialog):
             form.addRow(label, control)
         layout.addLayout(form)
         quick = W.QHBoxLayout()
-        for label, minutes in [("15 phút", 15), ("1 giờ", 60), ("Hôm nay", 0), ("Hôm qua", -1)]:
+        for label, minutes in [("1 giờ", 60), ("24 giờ", 1440), ("Hôm nay", 0), ("Hôm qua", -1)]:
             button = W.QPushButton(label)
             button.clicked.connect(lambda _, m=minutes: self.preset(m))
             button.setAutoDefault(False)
             quick.addWidget(button)
         layout.addLayout(quick)
+        entire_day = W.QPushButton("Xem cả ngày đã chọn ở ô Từ")
+        entire_day.setAutoDefault(False)
+        entire_day.clicked.connect(self.entire_day)
+        layout.addWidget(entire_day)
         self.error = W.QLabel()
         self.error.setStyleSheet("color:#ffbc78")
         self.error.hide()
@@ -92,7 +131,7 @@ class RangeDialog(W.QDialog):
         if previous:
             self.set_range(*(datetime.fromtimestamp(t, VN) for t in previous))
         else:
-            self.preset(15)
+            self.preset(60)
 
     def set_range(self, start, end):
         for edit, stamp in [(self.start, start), (self.end, end)]:
@@ -105,7 +144,16 @@ class RangeDialog(W.QDialog):
         if minutes < 0:
             self.set_range(midnight - timedelta(days=1), midnight - timedelta(seconds=1))
         else:
-            self.set_range(now - timedelta(minutes=minutes) if minutes else midnight, now)
+            if minutes:
+                self.set_range(now - timedelta(minutes=minutes), now)
+            else:
+                self.set_range(midnight, midnight + timedelta(days=1, seconds=-1))
+        self.error.hide()
+
+    def entire_day(self):
+        date = self.start.date()
+        midnight = datetime(date.year(), date.month(), date.day(), tzinfo=VN)
+        self.set_range(midnight, midnight + timedelta(days=1, seconds=-1))
         self.error.hide()
 
     def accept(self):

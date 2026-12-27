@@ -1,63 +1,227 @@
-# SmartNest · HCMUTE
+# SmartNest HCMUTE
 
-Mini project môn Cơ sở và ứng dụng IoT. Ứng dụng desktop điều khiển bốn thiết bị mô phỏng, theo dõi phòng và tra cứu dự báo TP.HCM.
+**Smart Home Simulation & IoT Dashboard**
 
-![Giao diện PyQt5](preview.png)
+Đồ án môn **Cơ sở và ứng dụng IoT** — Trường Đại học Công nghệ Kỹ thuật TP.HCM.
 
-Ảnh minh họa được chụp trong ứng dụng với chuỗi thao tác mô phỏng tăng tốc. Các thiết bị khởi động ở trạng thái tắt nếu chưa có dữ liệu Firebase.
+SmartNest là ứng dụng desktop mô phỏng hệ thống nhà thông minh, kết hợp điều khiển thiết bị, giám sát môi trường, trực quan hóa dữ liệu, đồng bộ đám mây và trợ lý tiếng Việt trong một giao diện thống nhất. Dự án minh họa luồng dữ liệu của một hệ thống IoT hoàn chỉnh ở cấp độ phần mềm, từ trạng thái thiết bị đến xử lý, lưu trữ và hiển thị dữ liệu.
 
-## Nâng cấp bản cũ
+![Giao diện SmartNest HCMUTE](preview.png)
 
-Đóng ứng dụng. Sao lưu mã nguồn nếu đã chỉnh sửa. Chép main.py, art.py, dashboard.ui, style.qss, services.py, assistant_local.py, history_store.py, test_app.py, preview.png và README.md vào thư mục chứa main.py cũ. Giữ nguyên .env, .venv và cấu hình Firebase. Không cần cài thêm thư viện nếu đã dùng bản hỗ trợ .env.
+*Giao diện ứng dụng với dữ liệu mô phỏng minh họa.*
 
-## Chạy trên Windows
+## Tính năng
 
-1. Cài Python 3.11 hoặc 3.12 bản 64 bit và chọn Add Python to PATH. Giải nén toàn bộ thư mục.
-2. Nhấp đúp run.bat. Lần đầu cần Internet để tạo môi trường .venv và tải thư viện. Nếu có lỗi, xem thông báo trong cửa sổ lệnh.
-3. Bật từng thiết bị. Bấm vào từng chỉ số phía trên biểu đồ để đổi đại lượng. Chọn 30 giây, 1 phút hoặc 2 phút để đổi khoảng xem và rê chuột để xem số đo. Khi mới mở, biểu đồ bắt đầu từ mẫu đầu tiên. Nút Tắt tất cả đưa công suất về 0 W. Ứng dụng vẫn điều khiển được khi mất mạng.
+| Tính năng | Mô tả |
+| --- | --- |
+| Điều khiển thiết bị | Bật/tắt đèn, quạt, máy lạnh và tivi; hiển thị trạng thái, công suất và hiệu ứng trực quan |
+| Giám sát môi trường | Mô phỏng nhiệt độ, độ ẩm, cường độ ánh sáng và tổng công suất theo trạng thái thiết bị và nhiệt độ ngoài trời |
+| Biểu đồ và lịch sử | Cập nhật mỗi giây, tra cứu theo khoảng thời gian, hiển thị số đo tại con trỏ và lưu lịch sử cục bộ |
+| Đồng bộ IoT | Đồng bộ trạng thái thiết bị hai chiều qua Firebase Realtime Database và gửi bộ số đo mới nhất |
+| Dự báo thời tiết | Dự báo theo giờ và ba ngày tại TP.HCM qua Open-Meteo với mô hình ECMWF AIFS |
+| Trợ lý IoT | Trả lời câu hỏi tiếng Việt về thiết bị, chỉ số trong phòng, thời tiết và gợi ý sử dụng thiết bị |
 
-Cách chạy thủ công trong PowerShell tại thư mục dự án
+## Kiến trúc hệ thống
+
+```mermaid
+flowchart TD
+    UI["Dashboard · PyQt5"] <-->|"Trạng thái thiết bị"| Cloud[("Firebase RTDB")]
+    UI -->|"Điều khiển"| Room["Mô hình phòng"]
+    API["Open-Meteo API"] -->|"Nhiệt độ ngoài trời"| Room
+    Room -->|"Số đo mô phỏng"| Store[("SQLite")]
+    Room -->|"Số đo mới nhất"| Cloud
+    Store --> Chart["Biểu đồ · PyQtGraph"]
+    Chart --> UI
+    Room --> Bot["Trợ lý IoT"]
+    API --> Bot
+    Bot --> UI
+```
+
+- **Presentation layer:** Giao diện PyQt5, Qt Designer và QPainter; biểu đồ tương tác bằng PyQtGraph.
+- **Simulation layer:** Mô hình trạng thái thiết bị và môi trường trong phòng theo thời gian.
+- **Data layer:** SQLite lưu lịch sử; Firebase REST API đồng bộ trạng thái và số đo mới nhất.
+- **Service layer:** Open-Meteo cung cấp dự báo; trợ lý xử lý câu hỏi bằng quy tắc, ngữ cảnh, TF-IDF và KNN.
+
+### Mô hình thiết bị
+
+| Thiết bị | Công suất mô phỏng |
+| --- | ---: |
+| Đèn | 12 W |
+| Quạt | 55 W |
+| Máy lạnh | 900 W |
+| Tivi | 100 W |
+| **Tổng công suất tối đa** | **1.067 W** |
+
+Nhiệt độ và độ ẩm thay đổi dần theo thời gian thay vì chuyển tức thời. Máy lạnh tác động đến nhiệt độ và độ ẩm; quạt ảnh hưởng đến tốc độ thay đổi nhiệt độ; đèn và tivi tác động đến ánh sáng, nhiệt độ và công suất.
+
+### Trực quan hóa dữ liệu
+
+| Khoảng thời gian | Phạm vi |
+| --- | --- |
+| 1 giờ | 60 phút gần nhất |
+| 24 giờ | 24 giờ gần nhất |
+| 1 ngày | Từ 00:00 đến 23:59 của ngày hiện tại |
+| 2 ngày | 48 giờ gần nhất |
+| Ngày giờ | Khoảng tùy chỉnh hoặc toàn bộ một ngày được chọn |
+
+Mốc thời gian được biểu diễn theo UTC+7. Lịch sử được thu thập khi ứng dụng đang chạy; tại các khoảng gián đoạn, biểu đồ nối hai điểm có dữ liệu và hiển thị giá trị **ước tính nội suy** có nhãn phân biệt. Giá trị nội suy không được ghi vào SQLite hay Firebase.
+
+## Công nghệ sử dụng
+
+| Thành phần | Công nghệ |
+| --- | --- |
+| Ngôn ngữ | Python 3.11 / 3.12 |
+| Giao diện desktop | PyQt5, Qt Designer, QPainter, Qt Style Sheets |
+| Trực quan hóa | PyQtGraph, NumPy |
+| Cơ sở dữ liệu cục bộ | SQLite |
+| Đám mây IoT | Firebase Realtime Database, Firebase Authentication |
+| Giao tiếp mạng | HTTP REST API, Requests |
+| Xử lý ngôn ngữ | scikit-learn (TF-IDF, KNN) |
+| Cấu hình | python-dotenv |
+
+## Cấu trúc repository
+
+```text
+SmartNest-HCMUTE/
+├── main.py                  # Entry point, dashboard và điều phối ứng dụng
+├── dashboard.ui             # Bố cục giao diện Qt Designer
+├── style.qss                # Chủ đề và định dạng giao diện
+├── art.py                   # Đồ họa, biểu tượng và hiệu ứng thiết bị
+├── services.py              # Mô phỏng, thời tiết và Firebase REST API
+├── history_store.py         # Lưu trữ và truy vấn lịch sử
+├── assistant_local.py       # Trợ lý IoT tiếng Việt
+├── database.rules.json      # Firebase Realtime Database Security Rules
+├── test_app.py              # Kiểm thử chức năng
+├── requirements.txt         # Thư viện phụ thuộc
+├── .env.example             # Mẫu cấu hình môi trường
+├── run.bat                  # Trình khởi chạy Windows
+├── hcmute.png                # Logo trường
+├── preview.png              # Ảnh giao diện
+└── docs/
+    └── firebase.png         # Giao diện cấu hình Firebase
+```
+
+## Cài đặt và khởi chạy
+
+Yêu cầu Python 3.11 hoặc 3.12, Git và môi trường desktop có hỗ trợ Qt5. Kết nối Internet cần thiết khi cài thư viện, sử dụng dự báo thời tiết hoặc đồng bộ Firebase.
+
+```bash
+git clone https://github.com/tienthinh2006/SmartNest-HCMUTE.git
+cd SmartNest-HCMUTE
+```
+
+### Windows
+
+```powershell
+.\run.bat
+```
+
+Trình khởi chạy tự tạo môi trường ảo, cài đặt thư viện còn thiếu và khởi tạo cấu hình.
+
+<details>
+<summary>Cài đặt thủ công (Windows / Linux)</summary>
+
+**Windows PowerShell**
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe main.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
 ```
 
-Trên Linux dùng python3 -m venv .venv, sau đó dùng .venv/bin/python thay cho đường dẫn Windows. Có thể chạy test_app.py thay main.py để kiểm thử với API giả lập.
+**Linux**
 
-## Chỉnh sửa và thuyết trình
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python main.py
+```
 
-Mở dashboard.ui bằng Qt Designer 5. Giữ nguyên objectName khi sửa, lưu rồi chạy lại main.py. PyQt5 uic.loadUi đọc trực tiếp file XML. main.py gắn tín hiệu clicked, tạo biểu đồ PyQtGraph bên trong plot và quản lý các bộ hẹn giờ. art.py dùng QPainter để vẽ thiết bị, chuyển động, hình minh họa TP.HCM và robot. style.qss quản lý kiểu chữ và màu sắc. Hình trong Designer chỉ thể hiện bố cục tĩnh. Hình nền thành phố là minh họa, còn số liệu thời tiết lấy từ API. Biểu tượng mưa đánh dấu ngày có tổng mưa dự báo từ 0,1 mm trở lên.
+</details>
 
-- services.py mô phỏng phòng theo bước 1 giây. Biểu đồ giữ 120 mẫu gần nhất. Đèn 12 W, quạt 55 W, máy lạnh 900 W và tivi 100 W. Công suất cố định khi bật, không phải số đo điện thực tế. Đèn và TV tăng độ sáng, quạt tăng tốc độ trao đổi nhiệt, máy lạnh kéo nhiệt độ và độ ẩm về gần 24°C và 52%. Thời gian mô phỏng được rút ngắn.
-- Dữ liệu ngoài trời từ [Open-Meteo](https://open-meteo.com/en/docs/ecmwf-api) và ECMWF AIFS, cập nhật mỗi 30 phút hoặc khi nhấn Cập nhật. Dự báo cả ngày theo giờ Việt Nam, mưa tính bằng mm, không phải xác suất. Không cần khóa AI. Khi chưa có mạng, mô phỏng dùng 31°C.
-- Trợ lý SmartNest chạy cục bộ. assistant_local.py nhận biết ý định bằng từ khóa và TF-IDF/KNN, giữ ngữ cảnh ngắn, tra dự báo theo giờ và đọc trạng thái mô phỏng. Trợ lý chỉ tư vấn, không điều khiển thiết bị qua hội thoại. Có thể hiểu sai câu ngoài phạm vi, không phải mô hình ngôn ngữ đa năng. Bấm Xóa chat để xóa ngữ cảnh.
+SmartNest có thể chạy độc lập ở chế độ mô phỏng cục bộ mà không cần tài khoản Firebase hoặc phần cứng IoT.
 
-## Xem lịch sử
+## Tích hợp Firebase
 
-1. Chọn **Ngày giờ** ở góc trên biểu đồ. Chọn ngày trong lịch, chỉnh giờ, phút, giây ở hai ô Từ và Đến theo giờ Việt Nam. Có thể chọn nhanh 15 phút, 1 giờ, Hôm nay hoặc Hôm qua.
-2. Bấm **Xem biểu đồ**. Bốn chỉ số phía trên vẫn cập nhật trực tiếp, chỉ đường biểu diễn bên dưới đổi theo khoảng thời gian đã chọn. Bấm từng chỉ số để đổi đại lượng. Rê chuột lên đường để xem giá trị. Nhãn TB cho biết số giây mỗi nhóm được tính trung bình khi xem khoảng dài.
-3. Bấm **Trực tiếp** để theo dõi lại thời gian thực. Khi xem lịch sử ứng dụng vẫn ghi thêm mẫu.
-4. history_store.py lưu SQLite trên máy theo tài khoản Windows tại %LOCALAPPDATA%\SmartNest-HCMUTE\history.sqlite3. Rê chuột lên dòng Mô phỏng thiết bị để xem đường dẫn thực tế. Lịch sử chung cho các lần chạy trên cùng hồ sơ Windows, không phân chia theo tài khoản Firebase. Không ghi dữ liệu khi ứng dụng tắt. Dữ liệu tích lũy cho đến khi người dùng chủ động xóa. Để đặt lại, đóng ứng dụng rồi di chuyển cả thư mục SmartNest-HCMUTE sang nơi sao lưu. Bản cũ chưa ghi lịch sử nên không có số đo trước khi nâng cấp.
+Firebase là thành phần tùy chọn dùng để mở rộng ứng dụng sang chế độ kết nối đám mây.
 
-## Câu hỏi demo
-- Hỏi “Hôm nay có mưa không?” rồi hỏi tiếp “Còn chiều mai?” và “Mấy giờ?”.
-- Hỏi “Ngày mai từ 14h đến 17h có mưa không?” hoặc “Ngày kia nóng nhất lúc nào?”. Mốc mưa tính theo dữ liệu từng giờ từ Open-Meteo, không phải xác suất mưa.
-- Hỏi “Nên bật quạt không?” trước và sau khi bật quạt. Hỏi tiếp “Nó tốn bao nhiêu điện?”.
-- Hỏi “Thiết bị nào đang bật?”, “Tổng công suất bao nhiêu?” hoặc “Độ ẩm trong phòng?” ngay cả khi mất mạng.
+### Cấu hình
 
-## Firebase tùy chọn
+Một Firebase project riêng cần có:
 
-1. Vào [Firebase Console](https://console.firebase.google.com/), tạo project riêng và đăng ký Web App trong Project settings. Sao chép apiKey từ firebaseConfig.
-2. Trong Authentication → Sign-in method, bật Email/Password. Vào Users → Add user và tạo tài khoản cho buổi demo.
-3. Tạo Realtime Database ở chế độ khóa. Trong tab Rules của database mới, dán nội dung database.rules.json và chọn Publish. Quyền đọc ghi giới hạn theo UID. Không ghi đè rules của một dự án đang sử dụng.
-4. Sao chép URL gốc ở tab Data, gồm https và tên miền, không thêm đường dẫn hoặc .json. Chạy run.bat để tạo .env từ .env.example nếu chưa có. Mở .env cạnh main.py và điền FIREBASE_DATABASE_URL, FIREBASE_API_KEY, FIREBASE_EMAIL, FIREBASE_PASSWORD. Đặt giá trị trong dấu nháy nếu chứa dấu # hoặc khoảng trắng. Lưu và mở lại ứng dụng để kết nối tự động. Để trống cả bốn dòng khi chạy cục bộ. Nút Firebase cho phép nhập thủ công trong phiên hiện tại. File .env chứa mật khẩu dạng văn bản, chỉ giữ trên máy riêng, không chia sẻ hay nén cùng mã nguồn.
-5. Chờ trạng thái Đã kết nối. Kiểm tra homes/<UID>/devices với bốn giá trị boolean light, fan, ac, tv. Thay đổi light từ false sang true trên Console và quan sát đèn trong ứng dụng. Thử chiều ngược lại. latest chứa temperature, humidity, lux, watts và timestamp, được ghi đè mỗi chu kỳ khoảng 4 giây. Số đo có thể trễ một chu kỳ sau lệnh từ xa.
-6. Lần kết nối đầu ưu tiên trạng thái đã có trên Firebase, khởi tạo các trường thiếu từ máy. Khi mất mạng, thay đổi đang chờ được thử lại trong phiên hiện tại. Ngắt kết nối sẽ bỏ hàng đợi. Lỗi 400 thường liên quan đăng nhập hoặc API key, 401/403 cần kiểm tra quyền và URL. Bấm Ngắt kết nối để nhập lại.
+- Realtime Database được khởi tạo ở chế độ bảo mật.
+- Firebase Authentication với phương thức **Anonymous** được bật.
+- Security Rules tại [database.rules.json](database.rules.json) được triển khai cho nhánh `homes`.
+- Web API Key thuộc cùng Firebase project.
 
-## Nộp GitHub
+Kết nối được thiết lập qua hộp thoại Firebase trong ứng dụng hoặc tệp `.env` dựa trên [mẫu cấu hình](.env.example):
 
-Cài Git và GitHub CLI, thiết lập tên và email Git. Chạy publish_github.bat một lần từ thư mục giải nén mới, đăng nhập khi được hỏi. Script khởi tạo Git, commit các file dự án và tạo repository riêng tư SmartNest-HCMUTE. Nếu đã tồn tại repo cùng tên, đổi tên trong script trước khi chạy. Mời giảng viên qua Settings → Collaborators hoặc đổi quyền hiển thị theo yêu cầu môn học. Không tải thư mục .venv lên GitHub.
+```dotenv
+FIREBASE_DATABASE_URL=https://<database-name>.<region>.firebasedatabase.app
+FIREBASE_API_KEY=<firebase-web-api-key>
+```
 
-Tài liệu tích hợp [Firebase REST](https://firebase.google.com/docs/database/rest/auth) và [Authentication](https://firebase.google.com/docs/reference/rest/auth).
+![Hộp thoại cấu hình Firebase](docs/firebase.png)
+
+Ứng dụng sử dụng Firebase Authentication REST API để tạo phiên ẩn danh và lưu phiên cục bộ. Không yêu cầu tạo tài khoản người dùng thủ công hoặc cấu hình service account.
+
+### Mô hình dữ liệu
+
+```text
+homes/
+└── <uid>/
+    ├── devices/
+    │   ├── light          boolean
+    │   ├── fan            boolean
+    │   ├── ac             boolean
+    │   └── tv             boolean
+    └── latest/
+        ├── temperature    number (°C)
+        ├── humidity       number (%)
+        ├── lux            number (lx)
+        ├── watts          number (W)
+        └── timestamp      number (Unix milliseconds)
+```
+
+Trạng thái thiết bị được đồng bộ hai chiều thông qua REST API theo chu kỳ khoảng 4 giây. Firebase chỉ giữ bộ số đo mới nhất; lịch sử theo thời gian được lưu riêng bằng SQLite trên máy chạy ứng dụng.
+
+### Bảo mật
+
+- Quyền đọc và ghi được giới hạn theo UID của phiên xác thực.
+- Security Rules kiểm tra kiểu và phạm vi dữ liệu tại các nhánh được cấu hình.
+- Tệp `.env`, lịch sử SQLite và thông tin phiên xác thực không thuộc mã nguồn công khai.
+- UID ẩn danh gắn với phiên lưu trên máy; các máy khác không mặc nhiên dùng chung nhánh dữ liệu.
+
+## Kiểm thử
+
+Bộ kiểm thử sử dụng cơ sở dữ liệu tạm và API giả lập, không yêu cầu Firebase thực tế.
+
+```powershell
+.\.venv\Scripts\python.exe test_app.py
+```
+
+Các nhóm kiểm thử bao gồm mô hình thiết bị, giao diện, truy vấn lịch sử, lựa chọn khoảng thời gian, trợ lý tiếng Việt, xác thực ẩn danh và luồng đồng bộ Firebase.
+
+## Phạm vi và hướng phát triển
+
+Phiên bản hiện tại tập trung vào mô phỏng phần mềm phục vụ học tập và minh họa kiến trúc IoT. Các số đo môi trường trong phòng và công suất là dữ liệu mô phỏng, chưa được thu từ cảm biến vật lý. Trợ lý hoạt động cục bộ trong phạm vi thiết bị và thời tiết, không phải mô hình ngôn ngữ tổng quát.
+
+Các hướng mở rộng có thể triển khai:
+
+- Tích hợp ESP32, cảm biến nhiệt độ, độ ẩm và ánh sáng.
+- Điều khiển thiết bị thực thông qua relay và giao tiếp MQTT.
+- Lưu lịch sử trên đám mây và hỗ trợ nhiều thiết bị hoặc nhiều người dùng.
+- Xây dựng quy tắc tự động hóa, cảnh báo môi trường và thống kê điện năng.
+
+## Tài liệu tham khảo
+
+- [PyQt5](https://www.riverbankcomputing.com/software/pyqt/)
+- [PyQtGraph](https://www.pyqtgraph.org/)
+- [Firebase Realtime Database](https://firebase.google.com/docs/database)
+- [Firebase Authentication REST API](https://firebase.google.com/docs/reference/rest/auth)
+- [Open-Meteo Weather API](https://open-meteo.com/)
+- [scikit-learn](https://scikit-learn.org/)
+
+---
+
+**SmartNest HCMUTE** · Đồ án IoT tại Trường Đại học Công nghệ Kỹ thuật TP.HCM.

@@ -11,11 +11,11 @@
       </rect>
     </property>
     <property name="windowTitle">
-      <string>SmartNest | HCMUTE</string>
+      <string>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT TP.HCM | IoT</string>
     </property>
     <layout class="QVBoxLayout" name="rootLayout" stretch="0,1,0">
       <item>
-        <layout class="QHBoxLayout" name="top" stretch="0,0,1,0,0,0">
+        <layout class="QHBoxLayout" name="top" stretch="0,1,0,0,0">
           <item>
             <widget class="QLabel" name="logo">
               <property name="minimumSize">
@@ -39,18 +39,20 @@
             </widget>
           </item>
           <item>
-            <widget class="QLabel" name="brand">
-              <property name="text">
-                <string>SmartNest</string>
-              </property>
-            </widget>
-          </item>
-          <item>
-            <widget class="QLabel" name="sub">
-              <property name="text">
-                <string>Cơ sở và ứng dụng IoT</string>
-              </property>
-            </widget>
+            <layout class="QVBoxLayout" name="schoolHeading">
+              <property name="spacing"><number>2</number></property>
+              <item>
+                <widget class="QLabel" name="brand">
+                  <property name="text"><string>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ KỸ THUẬT TP.HCM</string></property>
+                  <property name="wordWrap"><bool>true</bool></property>
+                </widget>
+              </item>
+              <item>
+                <widget class="QLabel" name="sub">
+                  <property name="text"><string>Cơ sở và ứng dụng IoT</string></property>
+                </widget>
+              </item>
+            </layout>
           </item>
           <item>
             <widget class="QLabel" name="clock">
@@ -180,7 +182,7 @@
             <widget class="QFrame" name="graph">
               <layout class="QVBoxLayout" name="graphLayout" stretch="0,0,0,1">
                 <item>
-                  <layout class="QHBoxLayout" name="graphHeading" stretch="1,0,0,0,0,0">
+                  <layout class="QHBoxLayout" name="graphHeading" stretch="1,0,0,0,0,0,0">
                     <item>
                       <widget class="QLabel" name="titleGraph">
                         <property name="text">
@@ -189,9 +191,9 @@
                       </widget>
                     </item>
                     <item>
-                      <widget class="QPushButton" name="range30">
+                      <widget class="QPushButton" name="range3600">
                         <property name="text">
-                          <string>30 giây</string>
+                          <string>1 giờ</string>
                         </property>
                         <property name="checkable">
                           <bool>true</bool>
@@ -205,9 +207,9 @@
                       </widget>
                     </item>
                     <item>
-                      <widget class="QPushButton" name="range60">
+                      <widget class="QPushButton" name="range86400">
                         <property name="text">
-                          <string>1 phút</string>
+                          <string>24 giờ</string>
                         </property>
                         <property name="checkable">
                           <bool>true</bool>
@@ -221,9 +223,9 @@
                       </widget>
                     </item>
                     <item>
-                      <widget class="QPushButton" name="range120">
+                      <widget class="QPushButton" name="rangeDay">
                         <property name="text">
-                          <string>2 phút</string>
+                          <string>1 ngày</string>
                         </property>
                         <property name="checkable">
                           <bool>true</bool>
@@ -234,6 +236,12 @@
                             <verstretch>0</verstretch>
                           </sizepolicy>
                         </property>
+                      </widget>
+                    </item>
+                    <item>
+                      <widget class="QPushButton" name="rangeTwoDays">
+                        <property name="text"><string>2 ngày</string></property>
+                        <property name="checkable"><bool>true</bool></property>
                       </widget>
                     </item>
                     <item>
@@ -389,7 +397,7 @@
                     <item>
                       <widget class="QLabel" name="titleChat">
                         <property name="text">
-                          <string>Trợ lý SmartNest</string>
+                          <string>Trợ lý IoT</string>
                         </property>
                       </widget>
                     </item>
