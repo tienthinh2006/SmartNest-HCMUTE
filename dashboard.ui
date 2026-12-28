@@ -49,7 +49,8 @@
               </item>
               <item>
                 <widget class="QLabel" name="sub">
-                  <property name="text"><string>Cơ sở và ứng dụng IoT</string></property>
+                  <property name="text"><string>Cơ sở và ứng dụng IoT
+Lê Tiến Thịnh — MSSV: 24119200</string></property>
                 </widget>
               </item>
             </layout>
